@@ -684,6 +684,8 @@
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
       this.inSteam = false;
+      this.animState = "idle";
+      this.animTime = 0;
 
       // Movement constants
       this.moveSpeed = 290;
@@ -703,6 +705,8 @@
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
       this.inSteam = false;
+      this.animState = "idle";
+      this.animTime = 0;
     }
 
     update(dt, input, platforms, vents, particles, worldWidth, worldHeight) {
@@ -788,6 +792,16 @@
         }
       }
 
+      // Update animation state
+      this.animTime += dt;
+      if (!this.grounded) {
+        this.animState = this.vy < 0 ? "jump" : "fall";
+      } else if (Math.abs(this.vx) > 20) {
+        this.animState = "walk";
+      } else {
+        this.animState = "idle";
+      }
+
       return {
         fellOut: this.y > worldHeight + 80,
         pressure: maxPressure,
@@ -796,34 +810,105 @@
 
     draw(ctx) {
       const cx = this.x + this.w * 0.5;
+      const bottomY = this.y + this.h;
+
+      // Subtle squash/stretch and bob based on animation state
+      let scaleX = 1;
+      let scaleY = 1;
+      let bobY = 0;
+      let stride = 0;
+
+      if (this.animState === "idle") {
+        bobY = Math.sin(this.animTime * 4) * 1.2;
+      } else if (this.animState === "walk") {
+        stride = Math.sin(this.animTime * 16);
+        bobY = -Math.abs(stride) * 2.2;
+      } else if (this.animState === "jump") {
+        scaleX = 0.9;
+        scaleY = 1.1;
+      } else if (this.animState === "fall") {
+        scaleX = 1.07;
+        scaleY = 0.94;
+      }
 
       ctx.save();
-      // Suit body
-      ctx.fillStyle = "#2b394a";
-      ctx.strokeStyle = "#d9a441";
+      ctx.translate(cx, bottomY + bobY);
+      ctx.scale(scaleX * this.facing, scaleY);
+
+      // Clear contact shadow on ground
+      if (this.grounded) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 12, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Articulated legs / boots
+      const legSwing = this.animState === "walk" ? stride * 6 : this.animState === "jump" ? -3 : this.animState === "fall" ? 4 : 0;
       ctx.lineWidth = 2;
+      ctx.strokeStyle = "#12151a";
+      // Back leg
+      ctx.fillStyle = "#1f2a38";
       ctx.beginPath();
-      ctx.roundRect(this.x + 2, this.y + 10, this.w - 4, this.h - 10, 6);
+      ctx.roundRect(-6 - legSwing * 0.5, -10, 6, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+      // Front leg
+      ctx.fillStyle = "#2b394a";
+      ctx.beginPath();
+      ctx.roundRect(1 + legSwing * 0.5, -10, 6, 10, 2);
       ctx.fill();
       ctx.stroke();
 
-      // Brass helmet
-      ctx.fillStyle = "#d9a441";
-      ctx.beginPath();
-      ctx.arc(cx, this.y + 10, 11, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Visor glass
-      const visorX = cx + this.facing * 4;
-      ctx.fillStyle = this.inSteam ? "#9ef0ff" : "#6fd3e6";
-      ctx.beginPath();
-      ctx.arc(visorX, this.y + 9, 5.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Small steam pack
-      const packX = this.facing > 0 ? this.x - 2 : this.x + this.w - 4;
+      // Steam backpack
       ctx.fillStyle = "#8a621f";
-      ctx.fillRect(packX, this.y + 14, 6, 13);
+      ctx.strokeStyle = "#12151a";
+      ctx.beginPath();
+      ctx.roundRect(-15, -24, 7, 14, 2);
+      ctx.fill();
+      ctx.stroke();
+      if (this.inSteam || this.animState === "jump") {
+        ctx.fillStyle = "#9ef0ff";
+        ctx.fillRect(-14, -22, 3, 5);
+      }
+
+      // Suit torso
+      ctx.fillStyle = "#2b394a";
+      ctx.strokeStyle = "#f2c96b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-10, -26, 20, 18, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Brass belt buckle
+      ctx.fillStyle = "#d9a441";
+      ctx.fillRect(-9, -14, 18, 3);
+
+      // Brass helmet with clear dark outer rim
+      ctx.fillStyle = "#d9a441";
+      ctx.strokeStyle = "#12151a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -27, 10.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing visor glass
+      ctx.fillStyle = this.inSteam ? "#b3f6ff" : "#6fd3e6";
+      ctx.strokeStyle = "#1b2833";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(4, -28, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Visor specular highlight
+      ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+      ctx.beginPath();
+      ctx.arc(5.5, -29.5, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.restore();
     }
   }
