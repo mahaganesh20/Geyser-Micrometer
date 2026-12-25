@@ -92,6 +92,16 @@
       this.playTone(520, 0.12, "sawtooth", 0.06, 680);
       setTimeout(() => this.playTone(520, 0.12, "sawtooth", 0.06, 680), 170);
     }
+
+    playEruption() {
+      this.playTone(110, 0.55, "sawtooth", 0.11, 48);
+      this.playTone(220, 0.35, "triangle", 0.06, 95);
+    }
+
+    playCalibrated() {
+      this.playTone(587, 0.1, "triangle", 0.08);
+      setTimeout(() => this.playTone(880, 0.18, "triangle", 0.08), 80);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -2145,7 +2155,8 @@
         if (this.roomPressure >= this.eruptionThreshold) {
           this.eruptionActive = true;
           this.eruptionTimer = this.eruptionDuration;
-          this.camera.shake(4, 0.35);
+          this.camera.shake(6, 0.45);
+          this.sound.playEruption();
         }
       } else {
         this.eruptionTimer -= dt;
