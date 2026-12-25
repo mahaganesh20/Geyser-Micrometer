@@ -1612,6 +1612,9 @@
       this.hud = document.getElementById("hud");
       this.hudLevel = document.getElementById("hud-level");
       this.hudDials = document.getElementById("hud-dials");
+      this.hudMarbles = document.getElementById("hud-marbles");
+      this.hudCalib = document.getElementById("hud-calib");
+      this.hudTimer = document.getElementById("hud-timer");
       this.hudPressureBar = document.getElementById("hud-pressure-bar");
       this.hudPressureText = document.getElementById("hud-pressure-text");
       this.hudFrictionBtn = document.getElementById("hud-friction-btn");
@@ -1867,6 +1870,12 @@
 
       this.hudLevel.textContent = `${s.levelIndex + 1} / ${s.totalLevels}`;
       this.hudDials.textContent = `${s.collectedDials} / ${s.totalDials}`;
+      if (this.hudMarbles) {
+        this.hudMarbles.textContent = `${this.currentLevel.marbles ? this.currentLevel.marbles.length : 0}`;
+      }
+      if (this.hudTimer) {
+        this.hudTimer.textContent = `${s.elapsedTime.toFixed(1)}s`;
+      }
       this.hudPressureBar.style.width = `${clamp((s.pressurePsi / 100) * 100, 0, 100)}%`;
       this.hudPressureText.textContent = `${s.pressurePsi.toFixed(1)} PSI`;
       if (this.hudFrictionBtn) {
@@ -2027,6 +2036,19 @@
       }
 
       this.state.elapsedTime += dt;
+      if (this.hudTimer) {
+        this.hudTimer.textContent = `${this.state.elapsedTime.toFixed(1)}s`;
+      }
+      if (this.hudCalib) {
+        if (this.rigs && this.rigs[0]) {
+          const rig = this.rigs[0];
+          this.hudCalib.textContent = rig.isCalibrated ? `${(rig.value * 10).toFixed(1)}mm ✓` : `${(rig.value * 10).toFixed(1)}mm`;
+          this.hudCalib.style.color = rig.isCalibrated ? "#4ade80" : "#f2c96b";
+        } else {
+          this.hudCalib.textContent = "--";
+          this.hudCalib.style.color = "#a69f8f";
+        }
+      }
 
       const result = this.player.update(
         dt,
