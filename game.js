@@ -828,6 +828,116 @@
   }
 
   /* ------------------------------------------------------------------------
+     Mechanical Micrometer Rig (Adjustable Screw-Thimble -> Bridge Alignment)
+     ------------------------------------------------------------------------ */
+  class MicrometerRig {
+    constructor(x, y, bridge, options = {}) {
+      this.x = x; // housing center X
+      this.y = y; // housing center Y
+      this.r = 26;
+      this.bridge = bridge;
+      this.baseX = bridge.x;
+      this.baseY = bridge.y;
+      this.rangeX = options.rangeX !== undefined ? options.rangeX : 40;
+      this.rangeY = options.rangeY !== undefined ? options.rangeY : -120;
+      this.value = options.initialValue !== undefined ? options.initialValue : 0.25; // 0..1
+      this.targetValue = this.value;
+      this.dragging = false;
+      this.dragStartY = 0;
+      this.dragStartVal = 0;
+    }
+
+    adjust(delta) {
+      this.targetValue = clamp(this.targetValue + delta, 0, 1);
+    }
+
+    hitTest(worldX, worldY) {
+      const dx = worldX - this.x;
+      const dy = worldY - this.y;
+      return dx * dx + dy * dy <= (this.r + 12) * (this.r + 12);
+    }
+
+    update(dt) {
+      // Smooth damped screw-thimble motion
+      this.value = lerp(this.value, this.targetValue, 1 - Math.exp(-10 * dt));
+      if (this.bridge) {
+        this.bridge.x = this.baseX + this.rangeX * (this.value - 0.5);
+        this.bridge.y = this.baseY + this.rangeY * this.value;
+      }
+    }
+
+    draw(ctx) {
+      // Mechanical linkage line to connected bridge
+      if (this.bridge) {
+        const bx = this.bridge.x + this.bridge.w * 0.5;
+        const by = this.bridge.y + this.bridge.h * 0.5;
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = "rgba(242, 201, 107, 0.45)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.y);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Outer housing ring
+      ctx.save();
+      ctx.translate(this.x, this.y);
+
+      // Stand bracket
+      ctx.fillStyle = "#5c4215";
+      ctx.fillRect(-6, this.r - 4, 12, 22);
+
+      // Knurled thimble drum
+      const angle = this.value * Math.PI * 2 * 1.5 - Math.PI * 0.75;
+      ctx.fillStyle = "#191e26";
+      ctx.strokeStyle = this.dragging ? "#9ef0ff" : "#f2c96b";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Graduation tick marks
+      for (let i = 0; i <= 8; i++) {
+        const a = (i / 8) * Math.PI * 1.5 - Math.PI * 0.75;
+        ctx.strokeStyle = "rgba(242, 201, 107, 0.55)";
+        ctx.lineWidth = i % 2 === 0 ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * (this.r - 8), Math.sin(a) * (this.r - 8));
+        ctx.lineTo(Math.cos(a) * (this.r - 3), Math.sin(a) * (this.r - 3));
+        ctx.stroke();
+      }
+
+      // Rotating pointer needle
+      ctx.strokeStyle = "#6fd3e6";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(angle) * (this.r - 6), Math.sin(angle) * (this.r - 6));
+      ctx.stroke();
+
+      ctx.fillStyle = "#f2c96b";
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Digital/etched micrometer readout
+      ctx.fillStyle = "#d8f1f5";
+      ctx.font = "700 10px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`${(this.value * 10).toFixed(2)}mm`, 0, -this.r - 12);
+      ctx.fillStyle = "rgba(242, 201, 107, 0.8)";
+      ctx.font = "600 9px sans-serif";
+      ctx.fillText("Q / E  or  Drag", 0, -this.r - 2);
+
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Player Entity
      ------------------------------------------------------------------------ */
   class Player {
@@ -1495,6 +1605,7 @@
       this.rafId = null;
 
       this.bindUI();
+      this.bindMicrometerMouse();
       this.state.subscribe(() => this.syncUI());
       this.handleResize();
       window.addEventListener("resize", () => this.handleResize());
@@ -1502,6 +1613,46 @@
       this.loadLevel(0);
       this.syncUI();
       this.startLoop();
+    }
+
+    bindMicrometerMouse() {
+      const toWorld = (e) => {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = LOGICAL_WIDTH / rect.width;
+        const sy = LOGICAL_HEIGHT / rect.height;
+        return {
+          x: (e.clientX - rect.left) * sx + this.camera.x,
+          y: (e.clientY - rect.top) * sy + this.camera.y,
+        };
+      };
+
+      this.canvas.addEventListener("pointerdown", (e) => {
+        if (this.state.current !== GameStateType.PLAYING || !this.rigs) return;
+        const pt = toWorld(e);
+        for (const rig of this.rigs) {
+          if (rig.hitTest(pt.x, pt.y)) {
+            rig.dragging = true;
+            rig.dragStartY = e.clientY;
+            rig.dragStartVal = rig.targetValue;
+            break;
+          }
+        }
+      });
+
+      window.addEventListener("pointermove", (e) => {
+        if (!this.rigs) return;
+        for (const rig of this.rigs) {
+          if (rig.dragging) {
+            const dy = rig.dragStartY - e.clientY;
+            rig.targetValue = clamp(rig.dragStartVal + dy / 140, 0, 1);
+          }
+        }
+      });
+
+      window.addEventListener("pointerup", () => {
+        if (!this.rigs) return;
+        for (const rig of this.rigs) rig.dragging = false;
+      });
     }
 
     bindUI() {
@@ -1591,6 +1742,12 @@
     loadLevel(index) {
       this.levels = createLevels();
       this.currentLevel = this.levels[clamp(index, 0, this.levels.length - 1)];
+      this.rigs = [];
+      // Attach a mechanical micrometer rig to the first narrow bridge in Level 1
+      const bridge = this.currentLevel.platforms.find((p) => p.kind === "bridge");
+      if (bridge) {
+        this.rigs.push(new MicrometerRig(290, 425, bridge, { rangeX: 50, rangeY: -120, initialValue: 0.25 }));
+      }
       this.player.reset(this.currentLevel.spawn.x, this.currentLevel.spawn.y);
       this.camera.setWorldSize(this.currentLevel.width, this.currentLevel.height);
       this.camera.x = 0;
@@ -1741,6 +1898,15 @@
         for (const vent of this.currentLevel.vents) {
           vent.update(dt, this.particles);
         }
+        if (this.rigs) {
+          const dialDelta =
+            ((this.input.keys.has("KeyE") || this.input.keys.has("BracketRight")) ? 0.8 * dt : 0) -
+            ((this.input.keys.has("KeyQ") || this.input.keys.has("BracketLeft")) ? 0.8 * dt : 0);
+          for (const rig of this.rigs) {
+            if (dialDelta !== 0) rig.adjust(dialDelta);
+            rig.update(dt);
+          }
+        }
         if (this.currentLevel.marbles) {
           for (const marble of this.currentLevel.marbles) {
             marble.update(
@@ -1837,6 +2003,11 @@
 
       for (const p of this.currentLevel.platforms) {
         p.draw(ctx);
+      }
+      if (this.rigs) {
+        for (const rig of this.rigs) {
+          rig.draw(ctx);
+        }
       }
       for (const v of this.currentLevel.vents) {
         v.draw(ctx, this.time);
