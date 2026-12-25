@@ -2085,6 +2085,14 @@
       }
 
       this.state.elapsedTime += dt;
+      // Alternate room friction states smoothly every 6s in Level 2
+      if (this.state.levelIndex === 1) {
+        const nextMode = Math.floor(this.state.elapsedTime / 6) % 2 === 0 ? "high" : "zero";
+        if (this.state.frictionMode !== nextMode) {
+          this.state.frictionMode = nextMode;
+          this.state.notify();
+        }
+      }
       if (this.hudTimer) {
         this.hudTimer.textContent = `${this.state.elapsedTime.toFixed(1)}s`;
       }
