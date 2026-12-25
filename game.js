@@ -1272,16 +1272,22 @@
         spawn: { x: 56, y: 400 },
         platforms: [
           new Platform(0, 460, 260, 80, "stone"),
-          new Platform(340, 330, 150, 22, "brass"),
-          new Platform(580, 260, 150, 22, "brass"),
+          new Platform(340, 330, 150, 14, "bridge"),
+          new Platform(580, 260, 150, 14, "bridge"),
           new Platform(820, 360, 160, 22, "brass"),
           new Platform(1060, 220, 320, 24, "brass"),
           new Platform(500, 490, 240, 50, "stone"),
         ],
         vents: [
           new SteamVent(270, 500, 58, 300, 1950, { on: 2.3, off: 1.2, phase: 0 }),
+          new SteamVent(510, 490, 50, 280, 1900, { on: 2.0, off: 1.4, phase: 0.6 }),
           new SteamVent(745, 500, 58, 320, 2000, { on: 2.2, off: 1.3, phase: 1.2 }),
           new SteamVent(990, 500, 58, 330, 2050),
+        ],
+        marbles: [
+          new RollingMarble(410, 308, 10, 85, true),
+          new RollingMarble(650, 238, 10, -95, true),
+          new RollingMarble(890, 338, 11, 105, true),
         ],
         dials: [
           new MicrometerDial(415, 280),
@@ -1831,10 +1837,13 @@
       this.levels = createLevels();
       this.currentLevel = this.levels[clamp(index, 0, this.levels.length - 1)];
       this.rigs = [];
-      // Attach a mechanical micrometer rig to the first narrow bridge in Level 1
-      const bridge = this.currentLevel.platforms.find((p) => p.kind === "bridge");
-      if (bridge) {
-        this.rigs.push(new MicrometerRig(290, 425, bridge, { rangeX: 50, rangeY: -120, initialValue: 0.25 }));
+      // Attach mechanical micrometer rigs to narrow bridges in the level
+      const bridges = this.currentLevel.platforms.filter((p) => p.kind === "bridge");
+      if (bridges[0]) {
+        this.rigs.push(new MicrometerRig(290, 425, bridges[0], { rangeX: 50, rangeY: -120, initialValue: 0.25, targetCalibration: 0.55 }));
+      }
+      if (bridges[1]) {
+        this.rigs.push(new MicrometerRig(540, 395, bridges[1], { rangeX: -40, rangeY: -90, initialValue: 0.75, targetCalibration: 0.4 }));
       }
       this.player.reset(this.currentLevel.spawn.x, this.currentLevel.spawn.y);
       this.camera.setWorldSize(this.currentLevel.width, this.currentLevel.height);
