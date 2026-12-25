@@ -669,6 +669,165 @@
   }
 
   /* ------------------------------------------------------------------------
+     Rolling Marble Entity
+     ------------------------------------------------------------------------ */
+  class RollingMarble {
+    constructor(x, y, radius = 11, vx = 95, patrol = false) {
+      this.x = x; // center X
+      this.y = y; // center Y
+      this.r = radius;
+      this.vx = vx;
+      this.vy = 0;
+      this.angle = 0;
+      this.grounded = false;
+      this.patrol = patrol; // if true, bounces at platform edges instead of rolling off
+      this.state = "airborne"; // "rolling" | "airborne" | "resting"
+      this.gravity = 1200;
+      this.baseFriction = 28;
+    }
+
+    get rect() {
+      return {
+        x: this.x - this.r,
+        y: this.y - this.r,
+        w: this.r * 2,
+        h: this.r * 2,
+      };
+    }
+
+    update(dt, platforms, vents, worldWidth, worldHeight) {
+      // Gravity
+      this.vy += this.gravity * dt;
+
+      // Steam vent updraft interaction
+      for (const vent of vents) {
+        if (!vent.active) continue;
+        if (aabbOverlap(this.rect, vent.plumeRect)) {
+          this.vy -= vent.power * 0.65 * vent.pressure * dt;
+          this.vy = Math.max(this.vy, -280);
+        }
+      }
+
+      // Horizontal move
+      this.x += this.vx * dt;
+      if (this.x - this.r < 0) {
+        this.x = this.r;
+        this.vx = Math.abs(this.vx) * 0.85;
+      } else if (this.x + this.r > worldWidth) {
+        this.x = worldWidth - this.r;
+        this.vx = -Math.abs(this.vx) * 0.85;
+      }
+
+      // Horizontal platform wall collisions
+      for (const p of platforms) {
+        if (aabbOverlap(this.rect, p)) {
+          if (this.vx > 0) {
+            this.x = p.x - this.r;
+            this.vx = -Math.abs(this.vx) * 0.85;
+          } else if (this.vx < 0) {
+            this.x = p.x + p.w + this.r;
+            this.vx = Math.abs(this.vx) * 0.85;
+          }
+        }
+      }
+
+      // Vertical move & floor landing
+      this.y += this.vy * dt;
+      this.grounded = false;
+      let surfaceKind = "stone";
+      for (const p of platforms) {
+        if (aabbOverlap(this.rect, p)) {
+          if (this.vy >= 0) {
+            this.y = p.y - this.r;
+            this.vy = Math.abs(this.vy) > 90 ? -this.vy * 0.25 : 0;
+            this.grounded = true;
+            surfaceKind = p.kind;
+
+            // Keep patrolling marbles on bridges/ledges
+            if (this.patrol) {
+              if (this.x - this.r <= p.x + 2 && this.vx < 0) {
+                this.vx = Math.abs(this.vx);
+              } else if (this.x + this.r >= p.x + p.w - 2 && this.vx > 0) {
+                this.vx = -Math.abs(this.vx);
+              }
+            }
+          } else if (this.vy < 0) {
+            this.y = p.y + p.h + this.r;
+            this.vy = 0;
+          }
+        }
+      }
+
+      // Surface friction (smooth brass rolls longer than stone/bridge)
+      if (this.grounded && !this.patrol) {
+        const dragMult = surfaceKind === "brass" ? 0.5 : surfaceKind === "bridge" ? 1.2 : 1.0;
+        const drag = this.baseFriction * dragMult * dt;
+        if (Math.abs(this.vx) <= drag) this.vx = 0;
+        else this.vx -= Math.sign(this.vx) * drag;
+      }
+
+      // Roll angle follows horizontal displacement
+      this.angle += (this.vx * dt) / this.r;
+
+      // Movement state tracking
+      if (!this.grounded) {
+        this.state = "airborne";
+      } else if (Math.abs(this.vx) > 6) {
+        this.state = "rolling";
+      } else {
+        this.state = "resting";
+      }
+
+      // Reset slightly if marble falls out of bounds
+      if (this.y - this.r > worldHeight + 120) {
+        this.y = -20;
+        this.vy = 0;
+      }
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.translate(this.x, this.y);
+
+      // Subtle contact shadow when grounded
+      if (this.grounded) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+        ctx.beginPath();
+        ctx.ellipse(0, this.r, this.r * 0.9, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Rotate marble body for rolling animation
+      ctx.rotate(this.angle);
+
+      const grad = ctx.createRadialGradient(-this.r * 0.3, -this.r * 0.3, 1, 0, 0, this.r);
+      grad.addColorStop(0, "#fff2c2");
+      grad.addColorStop(0.45, "#d9a441");
+      grad.addColorStop(1, "#5c3c10");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Engraved cross band so rolling rotation is clearly visible
+      ctx.strokeStyle = "rgba(25, 18, 8, 0.65)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-this.r * 0.75, 0);
+      ctx.lineTo(this.r * 0.75, 0);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#181208";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Player Entity
      ------------------------------------------------------------------------ */
   class Player {
@@ -946,6 +1105,10 @@
           new MicrometerDial(990, 160),
         ],
         hazards: [new Hazard(340, 522, 165, 18)],
+        marbles: [
+          new RollingMarble(430, 398, 10, 75, true),
+          new RollingMarble(690, 248, 11, -88, true),
+        ],
         goal: new GoalValve(1100, 154),
       },
       {
@@ -1578,6 +1741,17 @@
         for (const vent of this.currentLevel.vents) {
           vent.update(dt, this.particles);
         }
+        if (this.currentLevel.marbles) {
+          for (const marble of this.currentLevel.marbles) {
+            marble.update(
+              dt,
+              this.currentLevel.platforms,
+              this.currentLevel.vents,
+              this.currentLevel.width,
+              this.currentLevel.height
+            );
+          }
+        }
         this.particles.update(dt);
       }
 
@@ -1672,6 +1846,11 @@
       }
       for (const d of this.currentLevel.dials) {
         d.draw(ctx, this.time);
+      }
+      if (this.currentLevel.marbles) {
+        for (const m of this.currentLevel.marbles) {
+          m.draw(ctx);
+        }
       }
 
       const unlocked = this.state.collectedDials >= this.state.totalDials;
