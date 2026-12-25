@@ -525,11 +525,23 @@
       ctx.lineWidth = 1.5;
       ctx.strokeRect(this.x, this.y, this.w, 16);
 
-      // Indicator LED
-      ctx.fillStyle = this.active ? "#6fd3e6" : "#e85d3f";
+      // Indicator LED (cyan = active, amber = pressure buildup, red = cooling)
+      const building = this.cycle && !this.active && (this.cycle.on + this.cycle.off - this.timer) < 0.65;
+      ctx.fillStyle = this.active ? "#6fd3e6" : building ? "#fbbf24" : "#e85d3f";
       ctx.beginPath();
-      ctx.arc(this.x + this.w * 0.5, this.y + 8, 3.2, 0, Math.PI * 2);
+      ctx.arc(this.x + this.w * 0.5, this.y + 8, building ? 4.2 : 3.2, 0, Math.PI * 2);
       ctx.fill();
+
+      // Pre-eruption warning glow ring
+      if (building) {
+        const pulse = 0.4 + Math.sin(time * 28) * 0.35;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${pulse})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(this.x + 2, this.y - 2);
+        ctx.lineTo(this.x + this.w - 2, this.y - 2);
+        ctx.stroke();
+      }
     }
   }
 
