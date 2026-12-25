@@ -1771,6 +1771,11 @@
       });
       this.btnSecondary.addEventListener("click", () => {
         this.sound.playClick();
+        if (this.state.current === GameStateType.LEVEL_COMPLETE) {
+          this.restartLevel();
+          this.state.setState(GameStateType.PLAYING);
+          return;
+        }
         this.state.resetRun();
         this.loadLevel(0);
         this.state.setState(GameStateType.MENU);
@@ -1917,11 +1922,17 @@
         this.btnPrimary.textContent = "Resume";
         this.btnSecondary.classList.remove("hidden");
       } else if (s.current === GameStateType.LEVEL_COMPLETE) {
-        this.overlayTitle.textContent = "Chamber Calibrated";
+        const rig = this.rigs && this.rigs[0];
+        const accuracy = rig ? Math.max(0, Math.round((1 - Math.abs(rig.value - rig.targetCalibration)) * 100)) : 100;
+        const score = s.collectedDials * 100 + Math.round(accuracy * 5);
+        const marbleCount = this.currentLevel.marbles ? this.currentLevel.marbles.length : 0;
+        this.overlayTitle.textContent = "Chamber Calibrated!";
         this.overlaySubtitle.textContent = `${this.currentLevel.name} sealed successfully.`;
-        this.overlayStats.textContent = `Dials: ${s.collectedDials}/${s.totalDials}  •  Time: ${s.elapsedTime.toFixed(1)}s`;
+        this.overlayStats.textContent = `Score: ${score}  •  Marbles: ${marbleCount}/${marbleCount}  •  Accuracy: ${accuracy}%  •  Time: ${s.elapsedTime.toFixed(1)}s`;
         this.overlayStats.classList.remove("hidden");
-        this.btnPrimary.textContent = "Next Chamber";
+        this.btnPrimary.textContent = "Continue to Level 2";
+        this.btnSecondary.textContent = "Restart Level";
+        this.btnSecondary.classList.remove("hidden");
       } else if (s.current === GameStateType.GAME_OVER) {
         this.overlayTitle.textContent = "Pressure Breach";
         this.overlaySubtitle.textContent = "You hit a steam hazard or fell into the vent shaft.";
