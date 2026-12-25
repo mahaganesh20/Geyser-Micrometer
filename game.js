@@ -87,6 +87,11 @@
       setTimeout(() => this.playTone(660, 0.16, "triangle", 0.09), 90);
       setTimeout(() => this.playTone(880, 0.24, "triangle", 0.09), 180);
     }
+
+    playWarning() {
+      this.playTone(520, 0.12, "sawtooth", 0.06, 680);
+      setTimeout(() => this.playTone(520, 0.12, "sawtooth", 0.06, 680), 170);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1852,6 +1857,13 @@
       this.particles.clear();
       this.state.frictionMode = index === 1 ? "zero" : "high";
       this.tutorialStep = 0;
+      this.roomPressure = 0;
+      this.pressureWarningThreshold = 75;
+      this.eruptionThreshold = 100;
+      this.eruptionActive = false;
+      this.eruptionTimer = 0;
+      this.eruptionDuration = 2.6;
+      this.warningPlayed = false;
       this.state.setLevelStats(index, this.currentLevel.dials.length);
     }
 
@@ -2123,11 +2135,39 @@
         this.currentLevel.height
       );
 
-      // Update micrometer pressure readout smoothly
-      const targetPsi = result.pressure > 0 ? result.pressure * 88 + Math.sin(this.time * 18) * 6 : 0;
-      this.state.pressurePsi = lerp(this.state.pressurePsi, targetPsi, 1 - Math.exp(-8 * dt));
-      this.hudPressureBar.style.width = `${clamp(this.state.pressurePsi, 0, 100)}%`;
-      this.hudPressureText.textContent = `${Math.max(0, this.state.pressurePsi).toFixed(1)} PSI`;
+      // Room-wide geothermal pressure buildup & coordinated eruption cycle
+      if (!this.eruptionActive) {
+        this.roomPressure = Math.min(this.eruptionThreshold, this.roomPressure + 11 * dt);
+        if (this.roomPressure >= this.pressureWarningThreshold && !this.warningPlayed) {
+          this.warningPlayed = true;
+          this.sound.playWarning();
+        }
+        if (this.roomPressure >= this.eruptionThreshold) {
+          this.eruptionActive = true;
+          this.eruptionTimer = this.eruptionDuration;
+          this.camera.shake(4, 0.35);
+        }
+      } else {
+        this.eruptionTimer -= dt;
+        this.roomPressure = Math.max(0, (this.eruptionTimer / this.eruptionDuration) * this.eruptionThreshold);
+        for (const vent of this.currentLevel.vents) {
+          vent.active = true;
+          vent.pressure = 1;
+        }
+        if (this.eruptionTimer <= 0) {
+          this.eruptionActive = false;
+          this.eruptionTimer = 0;
+          this.roomPressure = 0;
+          this.warningPlayed = false;
+        }
+      }
+
+      // Sync HUD pressure meter directly with room-wide accumulator
+      this.state.pressurePsi = this.roomPressure;
+      this.hudPressureBar.style.width = `${clamp(this.roomPressure, 0, 100)}%`;
+      this.hudPressureText.textContent = this.eruptionActive
+        ? "ERUPTING"
+        : `${Math.max(0, this.roomPressure).toFixed(1)} PSI`;
 
       // Collectible dials
       for (const dial of this.currentLevel.dials) {
