@@ -20,6 +20,76 @@
   });
 
   /* ------------------------------------------------------------------------
+     Lightweight Web Audio Sound Manager
+     ------------------------------------------------------------------------ */
+  class SoundManager {
+    constructor() {
+      this.enabled = true;
+      this.ctx = null;
+    }
+
+    ensureContext() {
+      if (!this.enabled) return null;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    }
+
+    toggle() {
+      this.enabled = !this.enabled;
+      if (this.enabled) this.playTone(520, 0.08, "triangle", 0.08);
+      return this.enabled;
+    }
+
+    playTone(freq, duration = 0.1, type = "sine", gainVal = 0.08, endFreq = null) {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+      }
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    playClick() {
+      this.playTone(620, 0.06, "triangle", 0.07, 420);
+    }
+
+    playJump() {
+      this.playTone(210, 0.13, "sine", 0.08, 430);
+    }
+
+    playDial() {
+      this.playTone(740, 0.1, "triangle", 0.09, 1080);
+    }
+
+    playHazard() {
+      this.playTone(170, 0.28, "sawtooth", 0.09, 55);
+    }
+
+    playComplete() {
+      this.playTone(440, 0.12, "triangle", 0.09);
+      setTimeout(() => this.playTone(660, 0.16, "triangle", 0.09), 90);
+      setTimeout(() => this.playTone(880, 0.24, "triangle", 0.09), 180);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Utility Helpers
      ------------------------------------------------------------------------ */
   function clamp(value, min, max) {
@@ -885,6 +955,208 @@
   }
 
   /* ------------------------------------------------------------------------
+     Geothermal Geyser Basin Main Menu Scene
+     ------------------------------------------------------------------------ */
+  function drawGear(ctx, x, y, radius, teeth, angle, fill, stroke) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    for (let i = 0; i < teeth; i++) {
+      const a0 = (i / teeth) * Math.PI * 2;
+      const a1 = ((i + 0.35) / teeth) * Math.PI * 2;
+      const a2 = ((i + 0.5) / teeth) * Math.PI * 2;
+      const a3 = ((i + 0.85) / teeth) * Math.PI * 2;
+      const rIn = radius - 6;
+      const rOut = radius + 6;
+      if (i === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+      else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+      ctx.lineTo(Math.cos(a1) * rOut, Math.sin(a1) * rOut);
+      ctx.lineTo(Math.cos(a2) * rOut, Math.sin(a2) * rOut);
+      ctx.lineTo(Math.cos(a3) * rIn, Math.sin(a3) * rIn);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.42, 0, Math.PI * 2);
+    ctx.fillStyle = "#191c22";
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMenuScene(ctx, time, menuParticles) {
+    // 1. Volcanic twilight sky
+    const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+    sky.addColorStop(0, "#101622");
+    sky.addColorStop(0.42, "#241d29");
+    sky.addColorStop(0.75, "#42211b");
+    sky.addColorStop(1, "#6b2916");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Warm caldera horizon glow
+    const horizonGlow = ctx.createRadialGradient(
+      LOGICAL_WIDTH * 0.5,
+      LOGICAL_HEIGHT * 0.88,
+      40,
+      LOGICAL_WIDTH * 0.5,
+      LOGICAL_HEIGHT * 0.88,
+      540
+    );
+    horizonGlow.addColorStop(0, "rgba(255, 130, 50, 0.42)");
+    horizonGlow.addColorStop(0.5, "rgba(220, 75, 30, 0.16)");
+    horizonGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = horizonGlow;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // 2. Distant caldera ridges
+    ctx.fillStyle = "#1d1820";
+    ctx.beginPath();
+    ctx.moveTo(0, 390);
+    ctx.lineTo(130, 260);
+    ctx.lineTo(250, 330);
+    ctx.lineTo(410, 215);
+    ctx.lineTo(540, 310);
+    ctx.lineTo(710, 200);
+    ctx.lineTo(845, 290);
+    ctx.lineTo(960, 240);
+    ctx.lineTo(960, 540);
+    ctx.lineTo(0, 540);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3. Steaming geyser plumes in background
+    const vents = [
+      { x: 145, baseY: 425, w: 46, h: 255 },
+      { x: 785, baseY: 418, w: 52, h: 275 },
+      { x: 265, baseY: 465, w: 32, h: 170 },
+      { x: 675, baseY: 460, w: 34, h: 185 },
+    ];
+    for (const v of vents) {
+      const grad = ctx.createLinearGradient(0, v.baseY, 0, v.baseY - v.h);
+      grad.addColorStop(0, "rgba(216, 241, 245, 0.34)");
+      grad.addColorStop(0.5, "rgba(111, 211, 230, 0.16)");
+      grad.addColorStop(1, "rgba(216, 241, 245, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(v.x - v.w * 0.4, v.baseY);
+      ctx.lineTo(v.x - v.w * 1.15 + Math.sin(time * 2 + v.x) * 8, v.baseY - v.h);
+      ctx.lineTo(v.x + v.w * 1.15 + Math.cos(time * 1.8 + v.x) * 8, v.baseY - v.h);
+      ctx.lineTo(v.x + v.w * 0.4, v.baseY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 4. Mechanical micrometer towers (left & right framing)
+    drawGear(ctx, 88, 325, 42, 12, time * 0.45, "#7d5b20", "#e3b659");
+    drawGear(ctx, 134, 378, 26, 8, -time * 0.7, "#5c4215", "#d9a441");
+    drawGear(ctx, 872, 315, 46, 12, -time * 0.4, "#7d5b20", "#e3b659");
+    drawGear(ctx, 822, 374, 28, 9, time * 0.65, "#5c4215", "#d9a441");
+
+    // Left brass gauge pipe & dial
+    ctx.fillStyle = "#5c4215";
+    ctx.fillRect(66, 220, 14, 240);
+    ctx.fillStyle = "#8a621f";
+    ctx.fillRect(68, 220, 5, 240);
+    ctx.save();
+    ctx.translate(73, 212);
+    ctx.fillStyle = "#171c24";
+    ctx.strokeStyle = "#f2c96b";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    const needleAngle = -0.8 + Math.sin(time * 1.9) * 0.9;
+    ctx.strokeStyle = "#6fd3e6";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(needleAngle) * 20, Math.sin(needleAngle) * 20);
+    ctx.stroke();
+    ctx.fillStyle = "#f2c96b";
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Right brass vent pipe & pressure collar
+    ctx.fillStyle = "#5c4215";
+    ctx.fillRect(880, 200, 18, 260);
+    ctx.fillStyle = "#d9a441";
+    ctx.fillRect(874, 260, 30, 10);
+    ctx.fillRect(874, 340, 30, 10);
+
+    // 5. Glowing lava basin floor
+    const lavaPulse = 0.85 + Math.sin(time * 3.2) * 0.15;
+    const lavaGrad = ctx.createLinearGradient(0, 480, 0, LOGICAL_HEIGHT);
+    lavaGrad.addColorStop(0, `rgba(255, 190, 70, ${lavaPulse})`);
+    lavaGrad.addColorStop(0.35, "#ff6a2b");
+    lavaGrad.addColorStop(1, "#a62411");
+    ctx.fillStyle = lavaGrad;
+    ctx.fillRect(0, 492, LOGICAL_WIDTH, 48);
+
+    // Lava surface ripples
+    ctx.fillStyle = "rgba(255, 240, 175, 0.45)";
+    for (let i = 0; i < 6; i++) {
+      const rx = ((i * 190 + time * 24) % (LOGICAL_WIDTH + 120)) - 60;
+      const rw = 48 + Math.sin(time * 2 + i) * 14;
+      ctx.fillRect(rx, 495, rw, 4);
+    }
+
+    // 6. Foreground volcanic basalt rocks & vent nozzles
+    ctx.fillStyle = "#221e24";
+    ctx.beginPath();
+    ctx.moveTo(0, 420);
+    ctx.lineTo(120, 412);
+    ctx.lineTo(225, 446);
+    ctx.lineTo(310, 496);
+    ctx.lineTo(0, 496);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(LOGICAL_WIDTH, 410);
+    ctx.lineTo(830, 404);
+    ctx.lineTo(725, 444);
+    ctx.lineTo(635, 496);
+    ctx.lineTo(LOGICAL_WIDTH, 496);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing rock fissures
+    ctx.strokeStyle = `rgba(255, 118, 45, ${0.55 + Math.sin(time * 4) * 0.2})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(45, 494);
+    ctx.lineTo(78, 462);
+    ctx.lineTo(112, 448);
+    ctx.moveTo(860, 492);
+    ctx.lineTo(824, 455);
+    ctx.lineTo(790, 444);
+    ctx.stroke();
+
+    // Center basalt island silhouette
+    ctx.fillStyle = "#1c1920";
+    ctx.beginPath();
+    ctx.moveTo(320, 540);
+    ctx.lineTo(375, 476);
+    ctx.lineTo(585, 476);
+    ctx.lineTo(640, 540);
+    ctx.closePath();
+    ctx.fill();
+
+    // Animated steam & ember particles
+    menuParticles.draw(ctx);
+  }
+
+  /* ------------------------------------------------------------------------
      Main Game Controller
      ------------------------------------------------------------------------ */
   class Game {
@@ -899,6 +1171,15 @@
       this.hudDials = document.getElementById("hud-dials");
       this.hudPressureBar = document.getElementById("hud-pressure-bar");
       this.hudPressureText = document.getElementById("hud-pressure-text");
+      this.menuOverlay = document.getElementById("menu-overlay");
+      this.instructionsOverlay = document.getElementById("instructions-overlay");
+      this.btnMenuPlay = document.getElementById("btn-menu-play");
+      this.btnMenuInstructions = document.getElementById("btn-menu-instructions");
+      this.btnMenuSound = document.getElementById("btn-menu-sound");
+      this.menuSoundIcon = document.getElementById("menu-sound-icon");
+      this.menuSoundLabel = document.getElementById("menu-sound-label");
+      this.btnHudSound = document.getElementById("btn-hud-sound");
+      this.btnInstructionsBack = document.getElementById("btn-instructions-back");
       this.overlay = document.getElementById("overlay");
       this.overlayTitle = document.getElementById("overlay-title");
       this.overlaySubtitle = document.getElementById("overlay-subtitle");
@@ -908,10 +1189,12 @@
       this.btnPause = document.getElementById("btn-pause");
       this.btnRestart = document.getElementById("btn-restart");
 
+      this.sound = new SoundManager();
       this.state = new GameStateManager();
       this.input = new InputHandler();
       this.input.bindTouchControls(document.getElementById("touch-controls"));
       this.particles = new ParticleSystem();
+      this.menuParticles = new ParticleSystem();
       this.camera = new Camera(LOGICAL_WIDTH, LOGICAL_HEIGHT);
       this.levels = createLevels();
       this.currentLevel = this.levels[0];
@@ -933,14 +1216,48 @@
     }
 
     bindUI() {
-      this.btnPrimary.addEventListener("click", () => this.handlePrimaryAction());
+      this.btnMenuPlay.addEventListener("click", () => {
+        this.sound.playClick();
+        this.instructionsOverlay.classList.add("hidden");
+        this.state.resetRun();
+        this.loadLevel(0);
+        this.state.setState(GameStateType.PLAYING);
+      });
+      this.btnMenuInstructions.addEventListener("click", () => {
+        this.sound.playClick();
+        this.menuOverlay.classList.add("hidden");
+        this.instructionsOverlay.classList.remove("hidden");
+      });
+      this.btnInstructionsBack.addEventListener("click", () => {
+        this.sound.playClick();
+        this.instructionsOverlay.classList.add("hidden");
+        this.menuOverlay.classList.remove("hidden");
+      });
+      const toggleSoundUI = () => {
+        const on = this.sound.toggle();
+        this.menuSoundIcon.textContent = on ? "🔊" : "🔇";
+        this.menuSoundLabel.textContent = on ? "Sound: On" : "Sound: Off";
+        this.btnHudSound.textContent = on ? "🔊" : "🔇";
+      };
+      this.btnMenuSound.addEventListener("click", toggleSoundUI);
+      this.btnHudSound.addEventListener("click", toggleSoundUI);
+
+      this.btnPrimary.addEventListener("click", () => {
+        this.sound.playClick();
+        this.handlePrimaryAction();
+      });
       this.btnSecondary.addEventListener("click", () => {
+        this.sound.playClick();
         this.state.resetRun();
         this.loadLevel(0);
         this.state.setState(GameStateType.MENU);
       });
-      this.btnPause.addEventListener("click", () => this.togglePause());
+      this.btnPause.addEventListener("click", () => {
+        this.sound.playClick();
+        this.togglePause();
+      });
       this.btnRestart.addEventListener("click", () => {
+        this.sound.playClick();
         if (this.state.current === GameStateType.PLAYING || this.state.current === GameStateType.PAUSED) {
           this.restartLevel();
           this.state.setState(GameStateType.PLAYING);
@@ -1026,6 +1343,15 @@
       this.hudPressureBar.style.width = `${clamp((s.pressurePsi / 100) * 100, 0, 100)}%`;
       this.hudPressureText.textContent = `${s.pressurePsi.toFixed(1)} PSI`;
 
+      if (s.current === GameStateType.MENU) {
+        this.menuOverlay.classList.remove("hidden");
+        this.overlay.classList.add("hidden");
+        return;
+      }
+
+      this.menuOverlay.classList.add("hidden");
+      this.instructionsOverlay.classList.add("hidden");
+
       if (isPlaying) {
         this.overlay.classList.add("hidden");
         return;
@@ -1035,12 +1361,7 @@
       this.overlayStats.classList.add("hidden");
       this.btnSecondary.classList.add("hidden");
 
-      if (s.current === GameStateType.MENU) {
-        this.overlayTitle.textContent = "Vent-Steam Micrometer";
-        this.overlaySubtitle.textContent =
-          "Ride pressurized steam vents, collect calibration dials, and seal the main valve.";
-        this.btnPrimary.textContent = "Start Calibration";
-      } else if (s.current === GameStateType.PAUSED) {
+      if (s.current === GameStateType.PAUSED) {
         this.overlayTitle.textContent = "Paused";
         this.overlaySubtitle.textContent = `Chamber ${s.levelIndex + 1}: ${this.currentLevel.name}`;
         this.btnPrimary.textContent = "Resume";
@@ -1096,7 +1417,37 @@
         }
       }
 
-      // Always animate steam vents gently on menu/playing
+      // Spawn ambient steam & lava ember particles on main menu
+      if (this.state.current === GameStateType.MENU) {
+        if (Math.random() < 0.55) {
+          const sx = Math.random() < 0.5 ? 145 + (Math.random() - 0.5) * 32 : 785 + (Math.random() - 0.5) * 36;
+          this.menuParticles.spawn(
+            sx,
+            418,
+            (Math.random() - 0.5) * 26,
+            -(65 + Math.random() * 85),
+            6 + Math.random() * 8,
+            1.6 + Math.random() * 0.9,
+            "rgba(216, 241, 245, 0.38)",
+            12
+          );
+        }
+        if (Math.random() < 0.3) {
+          this.menuParticles.spawn(
+            Math.random() * LOGICAL_WIDTH,
+            492,
+            (Math.random() - 0.5) * 24,
+            -(40 + Math.random() * 70),
+            2 + Math.random() * 2.5,
+            1.4 + Math.random() * 1.2,
+            Math.random() < 0.5 ? "#ffae42" : "#ff6a2b",
+            -0.5
+          );
+        }
+        this.menuParticles.update(dt);
+      }
+
+      // Always animate steam vents gently on playing
       if (this.state.current !== GameStateType.PAUSED) {
         for (const vent of this.currentLevel.vents) {
           vent.update(dt, this.particles);
@@ -1174,6 +1525,11 @@
 
     render() {
       const ctx = this.ctx;
+      if (this.state.current === GameStateType.MENU) {
+        drawMenuScene(ctx, this.time, this.menuParticles);
+        return;
+      }
+
       drawBackground(ctx, this.camera, this.time);
 
       ctx.save();
