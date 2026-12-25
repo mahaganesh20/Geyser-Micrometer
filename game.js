@@ -1615,6 +1615,10 @@
       this.hudMarbles = document.getElementById("hud-marbles");
       this.hudCalib = document.getElementById("hud-calib");
       this.hudTimer = document.getElementById("hud-timer");
+      this.tutorialBanner = document.getElementById("tutorial-banner");
+      this.tutorialBadge = document.getElementById("tutorial-step-badge");
+      this.tutorialText = document.getElementById("tutorial-text");
+      this.tutorialStep = 0; // 0: rotate, 1: align, 2: reach valve
       this.hudPressureBar = document.getElementById("hud-pressure-bar");
       this.hudPressureText = document.getElementById("hud-pressure-text");
       this.hudFrictionBtn = document.getElementById("hud-friction-btn");
@@ -1833,6 +1837,7 @@
       this.camera.y = 0;
       this.particles.clear();
       this.state.frictionMode = index === 1 ? "zero" : "high";
+      this.tutorialStep = 0;
       this.state.setLevelStats(index, this.currentLevel.dials.length);
     }
 
@@ -1866,6 +1871,9 @@
       if (this.microUI) {
         const showMicro = isPlaying && this.rigs && this.rigs.length > 0;
         this.microUI.classList.toggle("hidden", !showMicro);
+      }
+      if (this.tutorialBanner) {
+        this.tutorialBanner.classList.toggle("hidden", !(isPlaying && s.levelIndex === 0));
       }
 
       this.hudLevel.textContent = `${s.levelIndex + 1} / ${s.totalLevels}`;
@@ -2013,6 +2021,27 @@
             const mm = (rig.value * 10).toFixed(2);
             this.microReadout.textContent = rig.isCalibrated ? `${mm} mm ✓` : `${mm} mm`;
             this.microReadout.style.color = rig.isCalibrated ? "#4ade80" : "#d8f1f5";
+
+            // Level 1 interactive tutorial progression
+            if (this.state.levelIndex === 0 && this.tutorialBadge && this.tutorialText) {
+              if (this.tutorialStep === 0 && Math.abs(rig.value - 0.25) > 0.05) {
+                this.tutorialStep = 1;
+              }
+              if (this.tutorialStep === 1 && rig.isCalibrated) {
+                this.tutorialStep = 2;
+              }
+              if (this.tutorialStep === 0) {
+                this.tutorialBadge.textContent = "STEP 1/3";
+                this.tutorialText.textContent = "Rotate the micrometer dial (Q / E, arrows, or drag).";
+              } else if (this.tutorialStep === 1) {
+                this.tutorialBadge.textContent = "STEP 2/3";
+                this.tutorialText.textContent = `Align the bridge to ${(rig.targetCalibration * 10).toFixed(1)} mm until it glows green.`;
+              } else {
+                this.tutorialBadge.textContent = "STEP 3/3 ✓";
+                this.tutorialBadge.style.color = "#4ade80";
+                this.tutorialText.textContent = "Bridge calibrated! Cross with the marbles & seal the valve.";
+              }
+            }
           }
         }
         if (this.currentLevel.marbles) {
