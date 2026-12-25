@@ -2180,6 +2180,10 @@
         }
       }
 
+      if (this.state.elapsedTime >= 120) {
+        this.state.setState(GameStateType.GAME_OVER);
+      }
+
       // Hazards
       let dead = result.fellOut;
       for (const hazard of this.currentLevel.hazards) {
