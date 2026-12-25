@@ -1,0 +1,1208 @@
+/* ==========================================================================
+   Vent-Steam Micrometer - Core Engine & Platformer
+   ========================================================================== */
+
+(() => {
+  "use strict";
+
+  const LOGICAL_WIDTH = 960;
+  const LOGICAL_HEIGHT = 540;
+  const FIXED_DT = 1 / 60;
+  const MAX_FRAME_DT = 0.05;
+
+  const GameStateType = Object.freeze({
+    MENU: "MENU",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    LEVEL_COMPLETE: "LEVEL_COMPLETE",
+    GAME_OVER: "GAME_OVER",
+    VICTORY: "VICTORY",
+  });
+
+  /* ------------------------------------------------------------------------
+     Utility Helpers
+     ------------------------------------------------------------------------ */
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function aabbOverlap(a, b) {
+    return (
+      a.x < b.x + b.w &&
+      a.x + a.w > b.x &&
+      a.y < b.y + b.h &&
+      a.y + a.h > b.y
+    );
+  }
+
+  /* ------------------------------------------------------------------------
+     Centralized Game State Manager
+     ------------------------------------------------------------------------ */
+  class GameStateManager {
+    constructor() {
+      this.current = GameStateType.MENU;
+      this.levelIndex = 0;
+      this.totalLevels = 3;
+      this.collectedDials = 0;
+      this.totalDials = 0;
+      this.totalScoreDials = 0;
+      this.attempts = 1;
+      this.elapsedTime = 0;
+      this.pressurePsi = 0;
+      this.listeners = new Set();
+    }
+
+    subscribe(listener) {
+      this.listeners.add(listener);
+      return () => this.listeners.delete(listener);
+    }
+
+    notify() {
+      for (const listener of this.listeners) {
+        listener(this);
+      }
+    }
+
+    setState(nextState) {
+      if (this.current === nextState) return;
+      this.current = nextState;
+      this.notify();
+    }
+
+    resetRun() {
+      this.levelIndex = 0;
+      this.collectedDials = 0;
+      this.totalDials = 0;
+      this.totalScoreDials = 0;
+      this.attempts = 1;
+      this.elapsedTime = 0;
+      this.pressurePsi = 0;
+      this.notify();
+    }
+
+    setLevelStats(index, dialCount) {
+      this.levelIndex = index;
+      this.collectedDials = 0;
+      this.totalDials = dialCount;
+      this.pressurePsi = 0;
+      this.notify();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Input Handler
+     ------------------------------------------------------------------------ */
+  class InputHandler {
+    constructor() {
+      this.keys = new Set();
+      this.justPressed = new Set();
+      this.touch = { left: false, right: false, jump: false };
+
+      this.onKeyDown = (e) => {
+        const code = e.code;
+        if (
+          code === "ArrowUp" ||
+          code === "ArrowDown" ||
+          code === "ArrowLeft" ||
+          code === "ArrowRight" ||
+          code === "Space"
+        ) {
+          e.preventDefault();
+        }
+        if (!this.keys.has(code)) {
+          this.justPressed.add(code);
+        }
+        this.keys.add(code);
+      };
+
+      this.onKeyUp = (e) => {
+        this.keys.delete(e.code);
+      };
+
+      window.addEventListener("keydown", this.onKeyDown, { passive: false });
+      window.addEventListener("keyup", this.onKeyUp);
+    }
+
+    bindTouchControls(container) {
+      if (!container) return;
+      const isTouch = window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+      if (isTouch) {
+        container.classList.remove("hidden");
+      }
+
+      const buttons = container.querySelectorAll("[data-key]");
+      buttons.forEach((btn) => {
+        const key = btn.getAttribute("data-key");
+        const start = (e) => {
+          e.preventDefault();
+          if (key === "jump" && !this.touch.jump) {
+            this.justPressed.add("TouchJump");
+          }
+          this.touch[key] = true;
+          btn.classList.add("active");
+        };
+        const end = (e) => {
+          e.preventDefault();
+          this.touch[key] = false;
+          btn.classList.remove("active");
+        };
+        btn.addEventListener("pointerdown", start);
+        btn.addEventListener("pointerup", end);
+        btn.addEventListener("pointercancel", end);
+        btn.addEventListener("pointerleave", end);
+      });
+    }
+
+    get horizontal() {
+      const left =
+        this.keys.has("ArrowLeft") || this.keys.has("KeyA") || this.touch.left;
+      const right =
+        this.keys.has("ArrowRight") || this.keys.has("KeyD") || this.touch.right;
+      return (right ? 1 : 0) - (left ? 1 : 0);
+    }
+
+    get jumpHeld() {
+      return (
+        this.keys.has("Space") ||
+        this.keys.has("ArrowUp") ||
+        this.keys.has("KeyW") ||
+        this.touch.jump
+      );
+    }
+
+    get jumpJustPressed() {
+      return (
+        this.justPressed.has("Space") ||
+        this.justPressed.has("ArrowUp") ||
+        this.justPressed.has("KeyW") ||
+        this.justPressed.has("TouchJump")
+      );
+    }
+
+    consumeJustPressed(code) {
+      if (this.justPressed.has(code)) {
+        this.justPressed.delete(code);
+        return true;
+      }
+      return false;
+    }
+
+    endFrame() {
+      this.justPressed.clear();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Camera
+     ------------------------------------------------------------------------ */
+  class Camera {
+    constructor(worldWidth, worldHeight) {
+      this.x = 0;
+      this.y = 0;
+      this.worldWidth = worldWidth;
+      this.worldHeight = worldHeight;
+      this.shakeTime = 0;
+      this.shakeStrength = 0;
+    }
+
+    setWorldSize(w, h) {
+      this.worldWidth = w;
+      this.worldHeight = h;
+    }
+
+    shake(strength = 6, duration = 0.2) {
+      this.shakeStrength = Math.max(this.shakeStrength, strength);
+      this.shakeTime = Math.max(this.shakeTime, duration);
+    }
+
+    follow(target, dt) {
+      const targetX = target.x + target.w * 0.5 - LOGICAL_WIDTH * 0.5;
+      const targetY = target.y + target.h * 0.5 - LOGICAL_HEIGHT * 0.5;
+      const smooth = 1 - Math.exp(-7 * dt);
+
+      this.x = lerp(this.x, targetX, smooth);
+      this.y = lerp(this.y, targetY, smooth);
+
+      const maxX = Math.max(0, this.worldWidth - LOGICAL_WIDTH);
+      const maxY = Math.max(0, this.worldHeight - LOGICAL_HEIGHT);
+      this.x = clamp(this.x, 0, maxX);
+      this.y = clamp(this.y, 0, maxY);
+
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        if (this.shakeTime === 0) this.shakeStrength = 0;
+      }
+    }
+
+    get offsetX() {
+      if (this.shakeTime <= 0) return -this.x;
+      return -this.x + (Math.random() * 2 - 1) * this.shakeStrength;
+    }
+
+    get offsetY() {
+      if (this.shakeTime <= 0) return -this.y;
+      return -this.y + (Math.random() * 2 - 1) * this.shakeStrength;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Particle System
+     ------------------------------------------------------------------------ */
+  class ParticleSystem {
+    constructor() {
+      this.particles = [];
+    }
+
+    clear() {
+      this.particles.length = 0;
+    }
+
+    spawn(x, y, vx, vy, size, life, color, grow = 0) {
+      this.particles.push({
+        x,
+        y,
+        vx,
+        vy,
+        size,
+        life,
+        maxLife: life,
+        color,
+        grow,
+      });
+    }
+
+    burst(x, y, count, color, speed = 120) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const mag = speed * (0.4 + Math.random() * 0.8);
+        this.spawn(
+          x,
+          y,
+          Math.cos(angle) * mag,
+          Math.sin(angle) * mag,
+          3 + Math.random() * 3,
+          0.35 + Math.random() * 0.25,
+          color,
+          2
+        );
+      }
+    }
+
+    update(dt) {
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.size = Math.max(0.5, p.size + p.grow * dt);
+      }
+    }
+
+    draw(ctx) {
+      for (const p of this.particles) {
+        const alpha = clamp(p.life / p.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     World Entities
+     ------------------------------------------------------------------------ */
+  class Platform {
+    constructor(x, y, w, h, kind = "brass") {
+      this.x = x;
+      this.y = y;
+      this.w = w;
+      this.h = h;
+      this.kind = kind;
+    }
+
+    draw(ctx) {
+      const grad = ctx.createLinearGradient(this.x, this.y, this.x, this.y + this.h);
+      if (this.kind === "stone") {
+        grad.addColorStop(0, "#464d59");
+        grad.addColorStop(1, "#2a2f38");
+      } else {
+        grad.addColorStop(0, "#a87e32");
+        grad.addColorStop(0.28, "#7d5b20");
+        grad.addColorStop(1, "#3d2c12");
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(this.x, this.y, this.w, this.h);
+
+      // Top highlight lip
+      ctx.fillStyle = this.kind === "stone" ? "#6c7687" : "#e3b659";
+      ctx.fillRect(this.x, this.y, this.w, 4);
+
+      // Border
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(this.x + 0.5, this.y + 0.5, this.w - 1, this.h - 1);
+
+      // Rivets on brass girders
+      if (this.kind !== "stone" && this.w >= 48) {
+        ctx.fillStyle = "rgba(255, 224, 150, 0.45)";
+        const step = 36;
+        for (let rx = this.x + 12; rx < this.x + this.w - 10; rx += step) {
+          ctx.beginPath();
+          ctx.arc(rx, this.y + Math.min(12, this.h * 0.55), 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  class SteamVent {
+    constructor(x, y, w, height, power = 980, cycle = null) {
+      this.x = x;
+      this.y = y; // nozzle top Y
+      this.w = w;
+      this.height = height;
+      this.power = power;
+      this.cycle = cycle; // optional { on: 2.4, off: 1.4, phase: 0 }
+      this.timer = cycle ? cycle.phase || 0 : 0;
+      this.active = true;
+      this.pressure = 1;
+    }
+
+    get plumeRect() {
+      return {
+        x: this.x + 4,
+        y: this.y - this.height,
+        w: this.w - 8,
+        h: this.height,
+      };
+    }
+
+    update(dt, particles) {
+      if (this.cycle) {
+        const total = this.cycle.on + this.cycle.off;
+        this.timer = (this.timer + dt) % total;
+        this.active = this.timer < this.cycle.on;
+        const targetP = this.active ? 1 : 0.12;
+        this.pressure = lerp(this.pressure, targetP, 1 - Math.exp(-10 * dt));
+      } else {
+        this.active = true;
+        this.pressure = 1;
+      }
+
+      if (this.active && Math.random() < 0.65) {
+        const px = this.x + 8 + Math.random() * (this.w - 16);
+        particles.spawn(
+          px,
+          this.y - 4,
+          (Math.random() - 0.5) * 28,
+          -(180 + Math.random() * 140),
+          4 + Math.random() * 6,
+          0.45 + Math.random() * 0.35,
+          "rgba(216, 241, 245, 0.72)",
+          8
+        );
+      }
+    }
+
+    draw(ctx, time) {
+      const plume = this.plumeRect;
+
+      // Plume column
+      if (this.pressure > 0.2) {
+        const grad = ctx.createLinearGradient(0, this.y, 0, plume.y);
+        grad.addColorStop(0, `rgba(111, 211, 230, ${0.32 * this.pressure})`);
+        grad.addColorStop(0.5, `rgba(216, 241, 245, ${0.18 * this.pressure})`);
+        grad.addColorStop(1, "rgba(216, 241, 245, 0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(plume.x, plume.y, plume.w, plume.h);
+
+        // Moving pressure rings
+        ctx.strokeStyle = `rgba(216, 241, 245, ${0.35 * this.pressure})`;
+        ctx.lineWidth = 1.5;
+        const ringCount = 4;
+        for (let i = 0; i < ringCount; i++) {
+          const p = ((time * 1.4 + i / ringCount) % 1);
+          const ry = this.y - p * this.height;
+          ctx.beginPath();
+          ctx.moveTo(plume.x + 4, ry);
+          ctx.lineTo(plume.x + plume.w - 4, ry);
+          ctx.stroke();
+        }
+      }
+
+      // Nozzle base
+      const gradNozzle = ctx.createLinearGradient(this.x, this.y, this.x + this.w, this.y);
+      gradNozzle.addColorStop(0, "#5c4215");
+      gradNozzle.addColorStop(0.5, "#d9a441");
+      gradNozzle.addColorStop(1, "#5c4215");
+      ctx.fillStyle = gradNozzle;
+      ctx.fillRect(this.x, this.y, this.w, 16);
+
+      ctx.strokeStyle = "#1d1508";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(this.x, this.y, this.w, 16);
+
+      // Indicator LED
+      ctx.fillStyle = this.active ? "#6fd3e6" : "#e85d3f";
+      ctx.beginPath();
+      ctx.arc(this.x + this.w * 0.5, this.y + 8, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  class MicrometerDial {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.r = 13;
+      this.collected = false;
+      this.bobPhase = Math.random() * Math.PI * 2;
+    }
+
+    get rect() {
+      return {
+        x: this.x - this.r,
+        y: this.y - this.r,
+        w: this.r * 2,
+        h: this.r * 2,
+      };
+    }
+
+    draw(ctx, time) {
+      if (this.collected) return;
+      const by = this.y + Math.sin(time * 3.5 + this.bobPhase) * 4;
+
+      ctx.save();
+      // Glow
+      const glow = ctx.createRadialGradient(this.x, by, 2, this.x, by, 24);
+      glow.addColorStop(0, "rgba(242, 201, 107, 0.45)");
+      glow.addColorStop(1, "rgba(242, 201, 107, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(this.x, by, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Brass ring
+      ctx.fillStyle = "#1b2029";
+      ctx.strokeStyle = "#f2c96b";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(this.x, by, this.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Needle
+      const angle = time * 2.2 + this.bobPhase;
+      ctx.strokeStyle = "#6fd3e6";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(this.x, by);
+      ctx.lineTo(this.x + Math.cos(angle) * 8, by + Math.sin(angle) * 8);
+      ctx.stroke();
+
+      ctx.fillStyle = "#f2c96b";
+      ctx.beginPath();
+      ctx.arc(this.x, by, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  class Hazard {
+    constructor(x, y, w, h) {
+      this.x = x;
+      this.y = y;
+      this.w = w;
+      this.h = h;
+    }
+
+    draw(ctx, time) {
+      const pulse = 0.65 + Math.sin(time * 8) * 0.25;
+      ctx.fillStyle = "#4d1a14";
+      ctx.fillRect(this.x, this.y, this.w, this.h);
+
+      const spikeW = 16;
+      const count = Math.max(1, Math.floor(this.w / spikeW));
+      const actualW = this.w / count;
+      ctx.fillStyle = `rgba(232, 93, 63, ${pulse})`;
+      for (let i = 0; i < count; i++) {
+        const sx = this.x + i * actualW;
+        ctx.beginPath();
+        ctx.moveTo(sx, this.y + this.h);
+        ctx.lineTo(sx + actualW * 0.5, this.y);
+        ctx.lineTo(sx + actualW, this.y + this.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  class GoalValve {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.w = 46;
+      this.h = 56;
+    }
+
+    draw(ctx, time, unlocked) {
+      const cx = this.x + this.w * 0.5;
+      const cy = this.y + this.h * 0.5;
+
+      // Pedestal
+      ctx.fillStyle = "#3a404c";
+      ctx.fillRect(this.x + 12, this.y + 28, this.w - 24, 28);
+
+      // Glow when active
+      const glowColor = unlocked
+        ? "rgba(111, 211, 230, 0.38)"
+        : "rgba(217, 164, 65, 0.2)";
+      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 38);
+      glow.addColorStop(0, glowColor);
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating valve wheel
+      ctx.save();
+      ctx.translate(cx, this.y + 22);
+      ctx.rotate(unlocked ? time * 1.4 : 0);
+      ctx.strokeStyle = unlocked ? "#6fd3e6" : "#d9a441";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let i = 0; i < 4; i++) {
+        const a = (Math.PI * i) / 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Player Entity
+     ------------------------------------------------------------------------ */
+  class Player {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.w = 26;
+      this.h = 34;
+      this.vx = 0;
+      this.vy = 0;
+      this.grounded = false;
+      this.facing = 1;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.inSteam = false;
+
+      // Movement constants
+      this.moveSpeed = 290;
+      this.accel = 2200;
+      this.friction = 1900;
+      this.gravity = 1350;
+      this.jumpSpeed = 520;
+      this.maxFallSpeed = 680;
+    }
+
+    reset(x, y) {
+      this.x = x;
+      this.y = y;
+      this.vx = 0;
+      this.vy = 0;
+      this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.inSteam = false;
+    }
+
+    update(dt, input, platforms, vents, particles, worldWidth, worldHeight) {
+      const move = input.horizontal;
+      if (move !== 0) {
+        this.facing = move;
+        this.vx += move * this.accel * dt;
+        this.vx = clamp(this.vx, -this.moveSpeed, this.moveSpeed);
+      } else {
+        const drag = this.friction * dt;
+        if (Math.abs(this.vx) <= drag) this.vx = 0;
+        else this.vx -= Math.sign(this.vx) * drag;
+      }
+
+      // Coyote & jump buffer
+      if (this.grounded) {
+        this.coyoteTimer = 0.11;
+      } else {
+        this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      }
+
+      if (input.jumpJustPressed) {
+        this.jumpBufferTimer = 0.12;
+      } else {
+        this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+      }
+
+      if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+        this.vy = -this.jumpSpeed;
+        this.grounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        particles.burst(this.x + this.w * 0.5, this.y + this.h, 6, "#d8f1f5", 90);
+      }
+
+      // Variable jump height
+      if (!input.jumpHeld && this.vy < -180 && !this.inSteam) {
+        this.vy += this.gravity * 1.4 * dt;
+      }
+
+      // Gravity
+      this.vy += this.gravity * dt;
+
+      // Steam vent updraft
+      this.inSteam = false;
+      let maxPressure = 0;
+      for (const vent of vents) {
+        if (!vent.active) continue;
+        if (aabbOverlap(this, vent.plumeRect)) {
+          this.inSteam = true;
+          this.vy -= vent.power * vent.pressure * dt;
+          this.vy = Math.max(this.vy, -390);
+          maxPressure = Math.max(maxPressure, vent.pressure);
+        }
+      }
+
+      this.vy = clamp(this.vy, -560, this.maxFallSpeed);
+
+      // Horizontal move & collide
+      this.x += this.vx * dt;
+      this.x = clamp(this.x, 0, worldWidth - this.w);
+      for (const p of platforms) {
+        if (aabbOverlap(this, p)) {
+          if (this.vx > 0) this.x = p.x - this.w;
+          else if (this.vx < 0) this.x = p.x + p.w;
+          this.vx = 0;
+        }
+      }
+
+      // Vertical move & collide
+      this.y += this.vy * dt;
+      this.grounded = false;
+      for (const p of platforms) {
+        if (aabbOverlap(this, p)) {
+          if (this.vy > 0) {
+            this.y = p.y - this.h;
+            this.vy = 0;
+            this.grounded = true;
+          } else if (this.vy < 0) {
+            this.y = p.y + p.h;
+            this.vy = 0;
+          }
+        }
+      }
+
+      return {
+        fellOut: this.y > worldHeight + 80,
+        pressure: maxPressure,
+      };
+    }
+
+    draw(ctx) {
+      const cx = this.x + this.w * 0.5;
+
+      ctx.save();
+      // Suit body
+      ctx.fillStyle = "#2b394a";
+      ctx.strokeStyle = "#d9a441";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(this.x + 2, this.y + 10, this.w - 4, this.h - 10, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Brass helmet
+      ctx.fillStyle = "#d9a441";
+      ctx.beginPath();
+      ctx.arc(cx, this.y + 10, 11, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Visor glass
+      const visorX = cx + this.facing * 4;
+      ctx.fillStyle = this.inSteam ? "#9ef0ff" : "#6fd3e6";
+      ctx.beginPath();
+      ctx.arc(visorX, this.y + 9, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Small steam pack
+      const packX = this.facing > 0 ? this.x - 2 : this.x + this.w - 4;
+      ctx.fillStyle = "#8a621f";
+      ctx.fillRect(packX, this.y + 14, 6, 13);
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Level Definitions
+     ------------------------------------------------------------------------ */
+  function createLevels() {
+    return [
+      {
+        name: "Boiler Entry",
+        width: 1200,
+        height: 540,
+        spawn: { x: 64, y: 410 },
+        platforms: [
+          new Platform(0, 480, 340, 60, "stone"),
+          new Platform(380, 420, 150, 22, "brass"),
+          new Platform(580, 480, 210, 60, "stone"),
+          new Platform(650, 270, 180, 22, "brass"),
+          new Platform(900, 210, 300, 24, "brass"),
+          new Platform(920, 480, 280, 60, "stone"),
+        ],
+        vents: [
+          new SteamVent(510, 480, 56, 260, 1850),
+          new SteamVent(820, 480, 60, 310, 1950),
+        ],
+        dials: [
+          new MicrometerDial(250, 430),
+          new MicrometerDial(455, 370),
+          new MicrometerDial(740, 220),
+          new MicrometerDial(990, 160),
+        ],
+        hazards: [new Hazard(340, 522, 165, 18)],
+        goal: new GoalValve(1100, 154),
+      },
+      {
+        name: "Pulsed Manifold",
+        width: 1380,
+        height: 540,
+        spawn: { x: 56, y: 400 },
+        platforms: [
+          new Platform(0, 460, 260, 80, "stone"),
+          new Platform(340, 330, 150, 22, "brass"),
+          new Platform(580, 260, 150, 22, "brass"),
+          new Platform(820, 360, 160, 22, "brass"),
+          new Platform(1060, 220, 320, 24, "brass"),
+          new Platform(500, 490, 240, 50, "stone"),
+        ],
+        vents: [
+          new SteamVent(270, 500, 58, 300, 1950, { on: 2.3, off: 1.2, phase: 0 }),
+          new SteamVent(745, 500, 58, 320, 2000, { on: 2.2, off: 1.3, phase: 1.2 }),
+          new SteamVent(990, 500, 58, 330, 2050),
+        ],
+        dials: [
+          new MicrometerDial(415, 280),
+          new MicrometerDial(655, 210),
+          new MicrometerDial(900, 310),
+          new MicrometerDial(1140, 170),
+        ],
+        hazards: [new Hazard(500, 472, 240, 18)],
+        goal: new GoalValve(1265, 164),
+      },
+      {
+        name: "Core Micrometer",
+        width: 1520,
+        height: 580,
+        spawn: { x: 52, y: 450 },
+        platforms: [
+          new Platform(0, 510, 240, 70, "stone"),
+          new Platform(320, 390, 130, 22, "brass"),
+          new Platform(530, 290, 130, 22, "brass"),
+          new Platform(740, 210, 140, 22, "brass"),
+          new Platform(970, 330, 140, 22, "brass"),
+          new Platform(1210, 200, 310, 24, "brass"),
+        ],
+        vents: [
+          new SteamVent(250, 540, 56, 300, 2000),
+          new SteamVent(460, 540, 56, 340, 2050, { on: 2.0, off: 1.2, phase: 0.4 }),
+          new SteamVent(670, 540, 56, 380, 2100, { on: 2.0, off: 1.3, phase: 1.4 }),
+          new SteamVent(890, 540, 58, 340, 2050),
+          new SteamVent(1130, 540, 62, 390, 2150, { on: 2.4, off: 1.1, phase: 0.8 }),
+        ],
+        dials: [
+          new MicrometerDial(385, 340),
+          new MicrometerDial(595, 240),
+          new MicrometerDial(810, 160),
+          new MicrometerDial(1040, 280),
+          new MicrometerDial(1290, 150),
+        ],
+        hazards: [
+          new Hazard(310, 558, 150, 22),
+          new Hazard(730, 558, 160, 22),
+        ],
+        goal: new GoalValve(1410, 144),
+      },
+    ];
+  }
+
+  /* ------------------------------------------------------------------------
+     Renderer Helpers
+     ------------------------------------------------------------------------ */
+  function drawBackground(ctx, camera, time) {
+    // Deep cavern gradient
+    const bg = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+    bg.addColorStop(0, "#141a24");
+    bg.addColorStop(0.65, "#1b222e");
+    bg.addColorStop(1, "#261c18");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Subtle parallax geothermal pipes
+    const offset = -(camera.x * 0.25) % 180;
+    ctx.strokeStyle = "rgba(217, 164, 65, 0.08)";
+    ctx.lineWidth = 10;
+    for (let x = offset - 180; x < LOGICAL_WIDTH + 180; x += 180) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, LOGICAL_HEIGHT);
+      ctx.stroke();
+    }
+
+    // Subtle warm magma glow along the floor
+    const pulse = 0.14 + Math.sin(time * 2.1) * 0.03;
+    const glow = ctx.createLinearGradient(0, LOGICAL_HEIGHT - 120, 0, LOGICAL_HEIGHT);
+    glow.addColorStop(0, "rgba(232, 93, 63, 0)");
+    glow.addColorStop(1, `rgba(232, 93, 63, ${pulse})`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, LOGICAL_HEIGHT - 120, LOGICAL_WIDTH, 120);
+  }
+
+  /* ------------------------------------------------------------------------
+     Main Game Controller
+     ------------------------------------------------------------------------ */
+  class Game {
+    constructor() {
+      this.canvas = document.getElementById("game-canvas");
+      this.ctx = this.canvas.getContext("2d");
+      this.container = document.getElementById("canvas-container");
+
+      // UI references
+      this.hud = document.getElementById("hud");
+      this.hudLevel = document.getElementById("hud-level");
+      this.hudDials = document.getElementById("hud-dials");
+      this.hudPressureBar = document.getElementById("hud-pressure-bar");
+      this.hudPressureText = document.getElementById("hud-pressure-text");
+      this.overlay = document.getElementById("overlay");
+      this.overlayTitle = document.getElementById("overlay-title");
+      this.overlaySubtitle = document.getElementById("overlay-subtitle");
+      this.overlayStats = document.getElementById("overlay-stats");
+      this.btnPrimary = document.getElementById("btn-primary");
+      this.btnSecondary = document.getElementById("btn-secondary");
+      this.btnPause = document.getElementById("btn-pause");
+      this.btnRestart = document.getElementById("btn-restart");
+
+      this.state = new GameStateManager();
+      this.input = new InputHandler();
+      this.input.bindTouchControls(document.getElementById("touch-controls"));
+      this.particles = new ParticleSystem();
+      this.camera = new Camera(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      this.levels = createLevels();
+      this.currentLevel = this.levels[0];
+      this.player = new Player(64, 410);
+
+      this.time = 0;
+      this.lastFrameTime = 0;
+      this.accumulator = 0;
+      this.rafId = null;
+
+      this.bindUI();
+      this.state.subscribe(() => this.syncUI());
+      this.handleResize();
+      window.addEventListener("resize", () => this.handleResize());
+
+      this.loadLevel(0);
+      this.syncUI();
+      this.startLoop();
+    }
+
+    bindUI() {
+      this.btnPrimary.addEventListener("click", () => this.handlePrimaryAction());
+      this.btnSecondary.addEventListener("click", () => {
+        this.state.resetRun();
+        this.loadLevel(0);
+        this.state.setState(GameStateType.MENU);
+      });
+      this.btnPause.addEventListener("click", () => this.togglePause());
+      this.btnRestart.addEventListener("click", () => {
+        if (this.state.current === GameStateType.PLAYING || this.state.current === GameStateType.PAUSED) {
+          this.restartLevel();
+          this.state.setState(GameStateType.PLAYING);
+        }
+      });
+    }
+
+    handlePrimaryAction() {
+      switch (this.state.current) {
+        case GameStateType.MENU:
+          this.state.resetRun();
+          this.loadLevel(0);
+          this.state.setState(GameStateType.PLAYING);
+          break;
+        case GameStateType.PAUSED:
+          this.state.setState(GameStateType.PLAYING);
+          break;
+        case GameStateType.LEVEL_COMPLETE:
+          this.loadLevel(this.state.levelIndex + 1);
+          this.state.setState(GameStateType.PLAYING);
+          break;
+        case GameStateType.GAME_OVER:
+          this.restartLevel();
+          this.state.setState(GameStateType.PLAYING);
+          break;
+        case GameStateType.VICTORY:
+          this.state.resetRun();
+          this.loadLevel(0);
+          this.state.setState(GameStateType.PLAYING);
+          break;
+      }
+    }
+
+    togglePause() {
+      if (this.state.current === GameStateType.PLAYING) {
+        this.state.setState(GameStateType.PAUSED);
+      } else if (this.state.current === GameStateType.PAUSED) {
+        this.state.setState(GameStateType.PLAYING);
+      }
+    }
+
+    loadLevel(index) {
+      this.levels = createLevels();
+      this.currentLevel = this.levels[clamp(index, 0, this.levels.length - 1)];
+      this.player.reset(this.currentLevel.spawn.x, this.currentLevel.spawn.y);
+      this.camera.setWorldSize(this.currentLevel.width, this.currentLevel.height);
+      this.camera.x = 0;
+      this.camera.y = 0;
+      this.particles.clear();
+      this.state.setLevelStats(index, this.currentLevel.dials.length);
+    }
+
+    restartLevel() {
+      this.state.attempts += 1;
+      this.loadLevel(this.state.levelIndex);
+    }
+
+    handleResize() {
+      const rect = this.container.getBoundingClientRect();
+      const targetAspect = LOGICAL_WIDTH / LOGICAL_HEIGHT;
+      let width = rect.width;
+      let height = width / targetAspect;
+      if (height > rect.height) {
+        height = rect.height;
+        width = height * targetAspect;
+      }
+
+      const dpr = clamp(window.devicePixelRatio || 1, 1, 2);
+      this.canvas.style.width = `${Math.floor(width)}px`;
+      this.canvas.style.height = `${Math.floor(height)}px`;
+      this.canvas.width = Math.floor(LOGICAL_WIDTH * dpr);
+      this.canvas.height = Math.floor(LOGICAL_HEIGHT * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    syncUI() {
+      const s = this.state;
+      const isPlaying = s.current === GameStateType.PLAYING;
+      this.hud.classList.toggle("hidden", s.current === GameStateType.MENU);
+
+      this.hudLevel.textContent = `${s.levelIndex + 1} / ${s.totalLevels}`;
+      this.hudDials.textContent = `${s.collectedDials} / ${s.totalDials}`;
+      this.hudPressureBar.style.width = `${clamp((s.pressurePsi / 100) * 100, 0, 100)}%`;
+      this.hudPressureText.textContent = `${s.pressurePsi.toFixed(1)} PSI`;
+
+      if (isPlaying) {
+        this.overlay.classList.add("hidden");
+        return;
+      }
+
+      this.overlay.classList.remove("hidden");
+      this.overlayStats.classList.add("hidden");
+      this.btnSecondary.classList.add("hidden");
+
+      if (s.current === GameStateType.MENU) {
+        this.overlayTitle.textContent = "Vent-Steam Micrometer";
+        this.overlaySubtitle.textContent =
+          "Ride pressurized steam vents, collect calibration dials, and seal the main valve.";
+        this.btnPrimary.textContent = "Start Calibration";
+      } else if (s.current === GameStateType.PAUSED) {
+        this.overlayTitle.textContent = "Paused";
+        this.overlaySubtitle.textContent = `Chamber ${s.levelIndex + 1}: ${this.currentLevel.name}`;
+        this.btnPrimary.textContent = "Resume";
+        this.btnSecondary.classList.remove("hidden");
+      } else if (s.current === GameStateType.LEVEL_COMPLETE) {
+        this.overlayTitle.textContent = "Chamber Calibrated";
+        this.overlaySubtitle.textContent = `${this.currentLevel.name} sealed successfully.`;
+        this.overlayStats.textContent = `Dials: ${s.collectedDials}/${s.totalDials}  •  Time: ${s.elapsedTime.toFixed(1)}s`;
+        this.overlayStats.classList.remove("hidden");
+        this.btnPrimary.textContent = "Next Chamber";
+      } else if (s.current === GameStateType.GAME_OVER) {
+        this.overlayTitle.textContent = "Pressure Breach";
+        this.overlaySubtitle.textContent = "You hit a steam hazard or fell into the vent shaft.";
+        this.btnPrimary.textContent = "Retry Chamber";
+        this.btnSecondary.classList.remove("hidden");
+      } else if (s.current === GameStateType.VICTORY) {
+        this.overlayTitle.textContent = "System Stabilized!";
+        this.overlaySubtitle.textContent = "All geothermal chambers are calibrated and running at peak precision.";
+        this.overlayStats.textContent = `Total Dials: ${s.totalScoreDials}  •  Time: ${s.elapsedTime.toFixed(1)}s`;
+        this.overlayStats.classList.remove("hidden");
+        this.btnPrimary.textContent = "Play Again";
+      }
+    }
+
+    startLoop() {
+      this.lastFrameTime = performance.now();
+      const tick = (now) => {
+        const frameDt = Math.min(MAX_FRAME_DT, (now - this.lastFrameTime) / 1000);
+        this.lastFrameTime = now;
+
+        this.accumulator += frameDt;
+        while (this.accumulator >= FIXED_DT) {
+          this.update(FIXED_DT);
+          this.accumulator -= FIXED_DT;
+        }
+
+        this.render();
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    update(dt) {
+      this.time += dt;
+
+      if (this.input.consumeJustPressed("KeyP") || this.input.consumeJustPressed("Escape")) {
+        this.togglePause();
+      }
+      if (this.input.consumeJustPressed("KeyR")) {
+        if (this.state.current === GameStateType.PLAYING || this.state.current === GameStateType.GAME_OVER) {
+          this.restartLevel();
+          this.state.setState(GameStateType.PLAYING);
+        }
+      }
+
+      // Always animate steam vents gently on menu/playing
+      if (this.state.current !== GameStateType.PAUSED) {
+        for (const vent of this.currentLevel.vents) {
+          vent.update(dt, this.particles);
+        }
+        this.particles.update(dt);
+      }
+
+      if (this.state.current !== GameStateType.PLAYING) {
+        this.input.endFrame();
+        return;
+      }
+
+      this.state.elapsedTime += dt;
+
+      const result = this.player.update(
+        dt,
+        this.input,
+        this.currentLevel.platforms,
+        this.currentLevel.vents,
+        this.particles,
+        this.currentLevel.width,
+        this.currentLevel.height
+      );
+
+      // Update micrometer pressure readout smoothly
+      const targetPsi = result.pressure > 0 ? result.pressure * 88 + Math.sin(this.time * 18) * 6 : 0;
+      this.state.pressurePsi = lerp(this.state.pressurePsi, targetPsi, 1 - Math.exp(-8 * dt));
+      this.hudPressureBar.style.width = `${clamp(this.state.pressurePsi, 0, 100)}%`;
+      this.hudPressureText.textContent = `${Math.max(0, this.state.pressurePsi).toFixed(1)} PSI`;
+
+      // Collectible dials
+      for (const dial of this.currentLevel.dials) {
+        if (!dial.collected && aabbOverlap(this.player, dial.rect)) {
+          dial.collected = true;
+          this.state.collectedDials += 1;
+          this.state.totalScoreDials += 1;
+          this.particles.burst(dial.x, dial.y, 12, "#f2c96b", 130);
+          this.state.notify();
+        }
+      }
+
+      // Hazards
+      let dead = result.fellOut;
+      for (const hazard of this.currentLevel.hazards) {
+        if (aabbOverlap(this.player, hazard)) {
+          dead = true;
+          break;
+        }
+      }
+
+      if (dead) {
+        this.camera.shake(9, 0.25);
+        this.particles.burst(
+          this.player.x + this.player.w * 0.5,
+          this.player.y + this.player.h * 0.5,
+          16,
+          "#e85d3f",
+          160
+        );
+        this.state.setState(GameStateType.GAME_OVER);
+      }
+
+      // Goal valve
+      if (aabbOverlap(this.player, this.currentLevel.goal)) {
+        if (this.state.levelIndex + 1 >= this.levels.length) {
+          this.state.setState(GameStateType.VICTORY);
+        } else {
+          this.state.setState(GameStateType.LEVEL_COMPLETE);
+        }
+      }
+
+      this.camera.follow(this.player, dt);
+      this.input.endFrame();
+    }
+
+    render() {
+      const ctx = this.ctx;
+      drawBackground(ctx, this.camera, this.time);
+
+      ctx.save();
+      ctx.translate(this.camera.offsetX, this.camera.offsetY);
+
+      for (const p of this.currentLevel.platforms) {
+        p.draw(ctx);
+      }
+      for (const v of this.currentLevel.vents) {
+        v.draw(ctx, this.time);
+      }
+      for (const h of this.currentLevel.hazards) {
+        h.draw(ctx, this.time);
+      }
+      for (const d of this.currentLevel.dials) {
+        d.draw(ctx, this.time);
+      }
+
+      const unlocked = this.state.collectedDials >= this.state.totalDials;
+      this.currentLevel.goal.draw(ctx, this.time, unlocked);
+
+      this.particles.draw(ctx);
+      this.player.draw(ctx);
+
+      ctx.restore();
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", () => {
+    window.ventSteamGame = new Game();
+  });
+})();

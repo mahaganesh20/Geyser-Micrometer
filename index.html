@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vent-Steam Micrometer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="canvas-container">
+      <canvas id="game-canvas" aria-label="Vent-Steam Micrometer game canvas"></canvas>
+
+      <!-- Minimal HUD (visible while playing) -->
+      <div id="hud" class="hud hidden">
+        <div class="hud-group">
+          <span class="hud-label">LEVEL</span>
+          <span id="hud-level" class="hud-value">1 / 3</span>
+        </div>
+        <div class="hud-group">
+          <span class="hud-label">DIALS</span>
+          <span id="hud-dials" class="hud-value">0 / 0</span>
+        </div>
+        <div class="hud-group">
+          <span class="hud-label">PRESSURE</span>
+          <div class="pressure-meter">
+            <div id="hud-pressure-bar" class="pressure-fill"></div>
+          </div>
+          <span id="hud-pressure-text" class="hud-value small">0.0 PSI</span>
+        </div>
+        <div class="hud-actions">
+          <button id="btn-pause" class="icon-btn" title="Pause (P / Esc)">⏸</button>
+          <button id="btn-restart" class="icon-btn" title="Restart Level (R)">↻</button>
+        </div>
+      </div>
+
+      <!-- Menu / State Overlay -->
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <div class="badge">GEOTHERMAL PRECISION PLATFORMER</div>
+          <h1 id="overlay-title">Vent-Steam Micrometer</h1>
+          <p id="overlay-subtitle">
+            Ride pressurized steam vents, collect calibration dials, and seal the main valve.
+          </p>
+          <div class="controls-hint">
+            <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
+            <span><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd> Jump</span>
+            <span><kbd>P</kbd> Pause</span>
+            <span><kbd>R</kbd> Restart</span>
+          </div>
+          <div id="overlay-stats" class="overlay-stats hidden"></div>
+          <div class="overlay-buttons">
+            <button id="btn-primary" class="primary-btn">Start Calibration</button>
+            <button id="btn-secondary" class="secondary-btn hidden">Main Menu</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Touch Controls (shown on coarse pointers / narrow screens) -->
+      <div id="touch-controls" class="touch-controls hidden">
+        <div class="touch-left">
+          <button data-key="left" class="touch-btn" aria-label="Move left">◀</button>
+          <button data-key="right" class="touch-btn" aria-label="Move right">▶</button>
+        </div>
+        <div class="touch-right">
+          <button data-key="jump" class="touch-btn jump-btn" aria-label="Jump">▲</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
