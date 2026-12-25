@@ -842,9 +842,15 @@
       this.rangeY = options.rangeY !== undefined ? options.rangeY : -120;
       this.value = options.initialValue !== undefined ? options.initialValue : 0.25; // 0..1
       this.targetValue = this.value;
+      this.targetCalibration = options.targetCalibration !== undefined ? options.targetCalibration : 0.55;
+      this.tolerance = options.tolerance !== undefined ? options.tolerance : 0.08;
       this.dragging = false;
       this.dragStartY = 0;
       this.dragStartVal = 0;
+    }
+
+    get isCalibrated() {
+      return Math.abs(this.value - this.targetCalibration) <= this.tolerance;
     }
 
     adjust(delta) {
@@ -867,18 +873,29 @@
     }
 
     draw(ctx) {
+      const calibrated = this.isCalibrated;
       // Mechanical linkage line to connected bridge
       if (this.bridge) {
         const bx = this.bridge.x + this.bridge.w * 0.5;
         const by = this.bridge.y + this.bridge.h * 0.5;
         ctx.save();
         ctx.setLineDash([5, 5]);
-        ctx.strokeStyle = "rgba(242, 201, 107, 0.45)";
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = calibrated
+          ? "rgba(74, 222, 128, 0.85)"
+          : "rgba(242, 201, 107, 0.45)";
+        ctx.lineWidth = calibrated ? 2.5 : 2;
         ctx.beginPath();
         ctx.moveTo(this.x, this.y);
         ctx.lineTo(bx, by);
         ctx.stroke();
+
+        // Bridge alignment status halo
+        if (calibrated) {
+          ctx.setLineDash([]);
+          ctx.strokeStyle = "rgba(74, 222, 128, 0.65)";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(this.bridge.x - 2, this.bridge.y - 4, this.bridge.w + 4, this.bridge.h + 6);
+        }
         ctx.restore();
       }
 
@@ -925,13 +942,25 @@
       ctx.fill();
 
       // Digital/etched micrometer readout
-      ctx.fillStyle = "#d8f1f5";
+      ctx.fillStyle = calibrated ? "#4ade80" : "#d8f1f5";
       ctx.font = "700 10px ui-monospace, monospace";
       ctx.textAlign = "center";
-      ctx.fillText(`${(this.value * 10).toFixed(2)}mm`, 0, -this.r - 12);
-      ctx.fillStyle = "rgba(242, 201, 107, 0.8)";
-      ctx.font = "600 9px sans-serif";
-      ctx.fillText("Q / E  or  Drag", 0, -this.r - 2);
+      ctx.fillText(
+        calibrated
+          ? `${(this.value * 10).toFixed(2)}mm ✓`
+          : `${(this.value * 10).toFixed(2)}mm`,
+        0,
+        -this.r - 12
+      );
+      ctx.fillStyle = calibrated ? "#4ade80" : "rgba(242, 201, 107, 0.85)";
+      ctx.font = "700 9px sans-serif";
+      ctx.fillText(
+        calibrated
+          ? "ALIGNED"
+          : `TARGET ${(this.targetCalibration * 10).toFixed(1)}mm`,
+        0,
+        -this.r - 2
+      );
 
       ctx.restore();
     }
@@ -1935,9 +1964,12 @@
             rig.update(dt);
           }
           if (this.rigs[0] && this.microNeedle && this.microReadout) {
-            const deg = this.rigs[0].value * 270 - 135;
+            const rig = this.rigs[0];
+            const deg = rig.value * 270 - 135;
             this.microNeedle.setAttribute("transform", `rotate(${deg.toFixed(1)} 50 50)`);
-            this.microReadout.textContent = `${(this.rigs[0].value * 10).toFixed(2)} mm`;
+            const mm = (rig.value * 10).toFixed(2);
+            this.microReadout.textContent = rig.isCalibrated ? `${mm} mm ✓` : `${mm} mm`;
+            this.microReadout.style.color = rig.isCalibrated ? "#4ade80" : "#d8f1f5";
           }
         }
         if (this.currentLevel.marbles) {
