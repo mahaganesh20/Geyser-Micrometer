@@ -123,6 +123,7 @@
       this.attempts = 1;
       this.elapsedTime = 0;
       this.pressurePsi = 0;
+      this.frictionMode = "high"; // "high" | "zero"
       this.listeners = new Set();
     }
 
@@ -695,7 +696,7 @@
       };
     }
 
-    update(dt, platforms, vents, worldWidth, worldHeight) {
+    update(dt, platforms, vents, worldWidth, worldHeight, frictionMode = "high") {
       // Gravity
       this.vy += this.gravity * dt;
 
@@ -758,12 +759,14 @@
         }
       }
 
-      // Surface friction (smooth brass rolls longer than stone/bridge)
+      // Surface friction (high-friction slows marbles naturally; zero-friction preserves momentum)
       if (this.grounded && !this.patrol) {
-        const dragMult = surfaceKind === "brass" ? 0.5 : surfaceKind === "bridge" ? 1.2 : 1.0;
-        const drag = this.baseFriction * dragMult * dt;
-        if (Math.abs(this.vx) <= drag) this.vx = 0;
-        else this.vx -= Math.sign(this.vx) * drag;
+        if (frictionMode === "high") {
+          const dragMult = surfaceKind === "brass" ? 0.5 : surfaceKind === "bridge" ? 1.2 : 1.0;
+          const drag = this.baseFriction * dragMult * dt;
+          if (Math.abs(this.vx) <= drag) this.vx = 0;
+          else this.vx -= Math.sign(this.vx) * drag;
+        }
       }
 
       // Roll angle follows horizontal displacement
@@ -1599,6 +1602,7 @@
       this.hudDials = document.getElementById("hud-dials");
       this.hudPressureBar = document.getElementById("hud-pressure-bar");
       this.hudPressureText = document.getElementById("hud-pressure-text");
+      this.hudFrictionBtn = document.getElementById("hud-friction-btn");
       this.menuOverlay = document.getElementById("menu-overlay");
       this.instructionsOverlay = document.getElementById("instructions-overlay");
       this.btnMenuPlay = document.getElementById("btn-menu-play");
@@ -1734,6 +1738,13 @@
       };
       this.btnMenuSound.addEventListener("click", toggleSoundUI);
       this.btnHudSound.addEventListener("click", toggleSoundUI);
+      if (this.hudFrictionBtn) {
+        this.hudFrictionBtn.addEventListener("click", () => {
+          this.sound.playClick();
+          this.state.frictionMode = this.state.frictionMode === "high" ? "zero" : "high";
+          this.state.notify();
+        });
+      }
 
       this.btnPrimary.addEventListener("click", () => {
         this.sound.playClick();
@@ -1806,6 +1817,7 @@
       this.camera.x = 0;
       this.camera.y = 0;
       this.particles.clear();
+      this.state.frictionMode = index === 1 ? "zero" : "high";
       this.state.setLevelStats(index, this.currentLevel.dials.length);
     }
 
@@ -1845,6 +1857,12 @@
       this.hudDials.textContent = `${s.collectedDials} / ${s.totalDials}`;
       this.hudPressureBar.style.width = `${clamp((s.pressurePsi / 100) * 100, 0, 100)}%`;
       this.hudPressureText.textContent = `${s.pressurePsi.toFixed(1)} PSI`;
+      if (this.hudFrictionBtn) {
+        const isZero = s.frictionMode === "zero";
+        this.hudFrictionBtn.textContent = isZero ? "ZERO" : "HIGH";
+        this.hudFrictionBtn.style.color = isZero ? "#6fd3e6" : "#f2c96b";
+        this.hudFrictionBtn.style.borderColor = isZero ? "rgba(111, 211, 230, 0.55)" : "rgba(217, 164, 65, 0.45)";
+      }
 
       if (s.current === GameStateType.MENU) {
         this.menuOverlay.classList.remove("hidden");
@@ -1913,6 +1931,10 @@
       if (this.input.consumeJustPressed("KeyP") || this.input.consumeJustPressed("Escape")) {
         this.togglePause();
       }
+      if (this.input.consumeJustPressed("KeyF")) {
+        this.state.frictionMode = this.state.frictionMode === "high" ? "zero" : "high";
+        this.state.notify();
+      }
       if (this.input.consumeJustPressed("KeyR")) {
         if (this.state.current === GameStateType.PLAYING || this.state.current === GameStateType.GAME_OVER) {
           this.restartLevel();
@@ -1979,7 +2001,8 @@
               this.currentLevel.platforms,
               this.currentLevel.vents,
               this.currentLevel.width,
-              this.currentLevel.height
+              this.currentLevel.height,
+              this.state.frictionMode
             );
           }
         }
