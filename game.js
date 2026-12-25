@@ -1587,6 +1587,12 @@
       this.btnSecondary = document.getElementById("btn-secondary");
       this.btnPause = document.getElementById("btn-pause");
       this.btnRestart = document.getElementById("btn-restart");
+      this.microUI = document.getElementById("micrometer-ui");
+      this.microNeedle = document.getElementById("micro-needle-group");
+      this.microReadout = document.getElementById("micro-readout");
+      this.btnMicroCCW = document.getElementById("btn-micro-ccw");
+      this.btnMicroCW = document.getElementById("btn-micro-cw");
+      this.microDial = document.getElementById("micro-dial");
 
       this.sound = new SoundManager();
       this.state = new GameStateManager();
@@ -1653,6 +1659,24 @@
         if (!this.rigs) return;
         for (const rig of this.rigs) rig.dragging = false;
       });
+
+      // Docked screw-thimble control panel buttons & drag
+      if (this.btnMicroCCW && this.btnMicroCW && this.microDial) {
+        this.btnMicroCCW.addEventListener("click", () => {
+          this.sound.playClick();
+          if (this.rigs && this.rigs[0]) this.rigs[0].adjust(-0.05);
+        });
+        this.btnMicroCW.addEventListener("click", () => {
+          this.sound.playClick();
+          if (this.rigs && this.rigs[0]) this.rigs[0].adjust(0.05);
+        });
+        this.microDial.addEventListener("pointerdown", (e) => {
+          if (!this.rigs || !this.rigs[0]) return;
+          this.rigs[0].dragging = true;
+          this.rigs[0].dragStartY = e.clientY;
+          this.rigs[0].dragStartVal = this.rigs[0].targetValue;
+        });
+      }
     }
 
     bindUI() {
@@ -1783,6 +1807,10 @@
       const s = this.state;
       const isPlaying = s.current === GameStateType.PLAYING;
       this.hud.classList.toggle("hidden", s.current === GameStateType.MENU);
+      if (this.microUI) {
+        const showMicro = isPlaying && this.rigs && this.rigs.length > 0;
+        this.microUI.classList.toggle("hidden", !showMicro);
+      }
 
       this.hudLevel.textContent = `${s.levelIndex + 1} / ${s.totalLevels}`;
       this.hudDials.textContent = `${s.collectedDials} / ${s.totalDials}`;
@@ -1905,6 +1933,11 @@
           for (const rig of this.rigs) {
             if (dialDelta !== 0) rig.adjust(dialDelta);
             rig.update(dt);
+          }
+          if (this.rigs[0] && this.microNeedle && this.microReadout) {
+            const deg = this.rigs[0].value * 270 - 135;
+            this.microNeedle.setAttribute("transform", `rotate(${deg.toFixed(1)} 50 50)`);
+            this.microReadout.textContent = `${(this.rigs[0].value * 10).toFixed(2)} mm`;
           }
         }
         if (this.currentLevel.marbles) {

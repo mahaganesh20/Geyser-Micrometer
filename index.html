@@ -112,6 +112,35 @@
           <button data-key="jump" class="touch-btn jump-btn" aria-label="Jump">▲</button>
         </div>
       </div>
+
+      <!-- Interactive Screw-Thimble Micrometer Control Panel -->
+      <div id="micrometer-ui" class="micrometer-ui hidden" aria-label="Micrometer screw-thimble control">
+        <div class="micro-header">MICROMETER</div>
+        <div class="micro-body">
+          <button id="btn-micro-ccw" class="micro-arrow" title="Anticlockwise (Q)">↺</button>
+          <div class="micro-dial" id="micro-dial" title="Drag vertically to calibrate">
+            <svg viewBox="0 0 100 100" class="micro-svg">
+              <circle cx="50" cy="50" r="44" class="micro-ring" />
+              <g class="micro-ticks">
+                <line x1="50" y1="9" x2="50" y2="17" />
+                <line x1="50" y1="9" x2="50" y2="17" transform="rotate(45 50 50)" />
+                <line x1="50" y1="9" x2="50" y2="17" transform="rotate(90 50 50)" />
+                <line x1="50" y1="9" x2="50" y2="17" transform="rotate(135 50 50)" />
+                <line x1="50" y1="9" x2="50" y2="17" transform="rotate(180 50 50)" />
+                <line x1="50" y1="9" x2="50" y2="17" transform="rotate(225 50 50)" />
+                <line x1="50" y1="9" x2="50" y2="17" transform="rotate(270 50 50)" />
+                <line x1="50" y1="9" x2="50" y2="17" transform="rotate(315 50 50)" />
+              </g>
+              <g id="micro-needle-group" transform="rotate(-135 50 50)">
+                <line x1="50" y1="50" x2="50" y2="18" class="micro-needle" />
+              </g>
+              <circle cx="50" cy="50" r="5" class="micro-hub" />
+            </svg>
+          </div>
+          <button id="btn-micro-cw" class="micro-arrow" title="Clockwise (E)">↻</button>
+        </div>
+        <div id="micro-readout" class="micro-readout">2.50 mm</div>
+      </div>
     </div>
   </div>
 
