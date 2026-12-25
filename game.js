@@ -2089,7 +2089,13 @@
         this.hudTimer.textContent = `${this.state.elapsedTime.toFixed(1)}s`;
       }
       if (this.hudCalib) {
-        if (this.rigs && this.rigs[0]) {
+        if (this.rigs && this.rigs.length >= 2) {
+          const r0 = this.rigs[0];
+          const r1 = this.rigs[1];
+          const bothOk = r0.isCalibrated && r1.isCalibrated;
+          this.hudCalib.textContent = `${(r0.value * 10).toFixed(1)} | ${(r1.value * 10).toFixed(1)}mm${bothOk ? " ✓" : ""}`;
+          this.hudCalib.style.color = bothOk ? "#4ade80" : "#f2c96b";
+        } else if (this.rigs && this.rigs[0]) {
           const rig = this.rigs[0];
           this.hudCalib.textContent = rig.isCalibrated ? `${(rig.value * 10).toFixed(1)}mm ✓` : `${(rig.value * 10).toFixed(1)}mm`;
           this.hudCalib.style.color = rig.isCalibrated ? "#4ade80" : "#f2c96b";
