@@ -840,7 +840,7 @@
         spawn: { x: 64, y: 410 },
         platforms: [
           new Platform(0, 480, 340, 60, "stone"),
-          new Platform(380, 420, 150, 22, "brass"),
+          new Platform(380, 420, 150, 14, "bridge"),
           new Platform(580, 480, 210, 60, "stone"),
           new Platform(650, 270, 180, 22, "brass"),
           new Platform(900, 210, 300, 24, "brass"),
@@ -926,32 +926,69 @@
      Renderer Helpers
      ------------------------------------------------------------------------ */
   function drawBackground(ctx, camera, time) {
-    // Deep cavern gradient
+    // Deep volcanic caldera gradient
     const bg = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
-    bg.addColorStop(0, "#141a24");
-    bg.addColorStop(0.65, "#1b222e");
-    bg.addColorStop(1, "#261c18");
+    bg.addColorStop(0, "#101622");
+    bg.addColorStop(0.45, "#1b202d");
+    bg.addColorStop(0.78, "#2d1d1c");
+    bg.addColorStop(1, "#451e16");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    // Subtle parallax geothermal pipes
-    const offset = -(camera.x * 0.25) % 180;
-    ctx.strokeStyle = "rgba(217, 164, 65, 0.08)";
-    ctx.lineWidth = 10;
-    for (let x = offset - 180; x < LOGICAL_WIDTH + 180; x += 180) {
+    // Distant volcanic mountain silhouettes (slow parallax)
+    const farShift = -(camera.x * 0.12) % 480;
+    ctx.fillStyle = "#191822";
+    for (let base = farShift - 480; base < LOGICAL_WIDTH + 480; base += 480) {
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, LOGICAL_HEIGHT);
+      ctx.moveTo(base, LOGICAL_HEIGHT);
+      ctx.lineTo(base + 110, 250);
+      ctx.lineTo(base + 195, 295);
+      ctx.lineTo(base + 305, 190);
+      ctx.lineTo(base + 410, 275);
+      ctx.lineTo(base + 480, 330);
+      ctx.lineTo(base + 480, LOGICAL_HEIGHT);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle glowing lava trickle on distant volcano cone
+      ctx.strokeStyle = `rgba(255, 118, 45, ${0.28 + Math.sin(time * 2.5 + base) * 0.08})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(base + 305, 194);
+      ctx.lineTo(base + 298, 250);
+      ctx.lineTo(base + 312, 315);
       ctx.stroke();
     }
 
-    // Subtle warm magma glow along the floor
-    const pulse = 0.14 + Math.sin(time * 2.1) * 0.03;
-    const glow = ctx.createLinearGradient(0, LOGICAL_HEIGHT - 120, 0, LOGICAL_HEIGHT);
+    // Distant atmospheric haze
+    const haze = ctx.createLinearGradient(0, 240, 0, LOGICAL_HEIGHT);
+    haze.addColorStop(0, "rgba(111, 211, 230, 0)");
+    haze.addColorStop(0.55, "rgba(216, 241, 245, 0.05)");
+    haze.addColorStop(1, "rgba(255, 110, 45, 0.18)");
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 240, LOGICAL_WIDTH, LOGICAL_HEIGHT - 240);
+
+    // Midground basalt columns & geothermal pipes (medium parallax)
+    const midShift = -(camera.x * 0.25) % 220;
+    for (let x = midShift - 220; x < LOGICAL_WIDTH + 220; x += 220) {
+      ctx.fillStyle = "rgba(22, 24, 32, 0.55)";
+      ctx.fillRect(x, 0, 18, 120 + Math.abs(Math.sin(x) * 60));
+      ctx.strokeStyle = "rgba(217, 164, 65, 0.08)";
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(x + 90, 0);
+      ctx.lineTo(x + 90, LOGICAL_HEIGHT);
+      ctx.stroke();
+    }
+
+    // Animated underground lava glow & ripples along floor
+    const pulse = 0.22 + Math.sin(time * 2.6) * 0.05;
+    const glow = ctx.createLinearGradient(0, LOGICAL_HEIGHT - 130, 0, LOGICAL_HEIGHT);
     glow.addColorStop(0, "rgba(232, 93, 63, 0)");
-    glow.addColorStop(1, `rgba(232, 93, 63, ${pulse})`);
+    glow.addColorStop(0.65, `rgba(255, 106, 43, ${pulse * 0.6})`);
+    glow.addColorStop(1, `rgba(255, 145, 55, ${pulse})`);
     ctx.fillStyle = glow;
-    ctx.fillRect(0, LOGICAL_HEIGHT - 120, LOGICAL_WIDTH, 120);
+    ctx.fillRect(0, LOGICAL_HEIGHT - 130, LOGICAL_WIDTH, 130);
   }
 
   /* ------------------------------------------------------------------------
