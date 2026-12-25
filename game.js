@@ -778,6 +778,10 @@
 
       // Vertical move & collide
       this.y += this.vy * dt;
+      if (this.y < 0) {
+        this.y = 0;
+        if (this.vy < 0) this.vy = 0;
+      }
       this.grounded = false;
       for (const p of platforms) {
         if (aabbOverlap(this, p)) {
